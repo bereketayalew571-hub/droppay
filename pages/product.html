@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Product — DropPay</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="brand">
+        <span class="brand-logo" aria-hidden="true">DP</span>
+        <span class="brand-name">DropPay</span>
+      </a>
+      <nav class="header-nav" aria-label="Primary navigation">
+        <a href="../index.html" class="nav-link">Home</a>
+        <a href="collection.html" class="nav-link">All Products</a>
+        <a href="cart.html" class="nav-link">Cart (<span id="cartCount">0</span>)</a>
+        <a href="track.html" class="nav-link">Track Order</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <a id="backToCollection" href="collection.html" class="back-link">← Back to Collection</a>
+
+    <section class="detail-layout">
+      <div class="detail-media">
+        <img id="productImage" src="" alt="Product preview" />
+        <div
+          id="productGalleryThumbs"
+          class="detail-thumbs"
+          style="display:none; grid-template-columns:repeat(auto-fill, minmax(68px, 1fr)); gap:8px; margin-top:10px;"
+        ></div>
+      </div>
+
+      <div class="detail-panel">
+        <p id="productBrand" class="muted-label"></p>
+        <h1 id="productName">Product</h1>
+        <p id="productMerchant" class="muted-label" style="margin-top:-4px;"></p>
+        <p id="productPrice" class="detail-price"></p>
+        <p id="deliveryFeeText" class="muted-label"></p>
+        <p id="orderTotalPreview" style="font-weight:600; margin:8px 0 12px;"></p>
+
+        <form id="orderForm" class="order-form" novalidate>
+          <!-- Optional Color Variants (populated by product.js when colors/variants exist) -->
+          <div class="field" id="colorFieldWrap" style="display:none;">
+            <label for="colorSelect">Color</label>
+            <div id="colorSwatches" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;"></div>
+            <select id="colorSelect"></select>
+          </div>
+
+          <div class="field">
+            <label for="sizeSelect">Size</label>
+            <select id="sizeSelect" required></select>
+          </div>
+
+          <div class="field">
+            <label for="quantityInput">Quantity</label>
+            <input type="number" id="quantityInput" min="1" max="20" value="1" required />
+          </div>
+
+          <div class="field">
+            <label for="customerName">Full Name</label>
+            <input type="text" id="customerName" required placeholder="Enter your name" />
+          </div>
+
+          <div class="field">
+            <label for="customerPhone">Phone Number</label>
+            <input type="tel" id="customerPhone" required placeholder="e.g. 09... or 07... / +251 9..." />
+          </div>
+
+          <div class="field">
+            <label for="customerAddress">Delivery Address</label>
+            <input type="text" id="customerAddress" required placeholder="City, area, street or landmark" />
+          </div>
+
+          <span id="orderErrorMsg" class="field-error"></span>
+          <span id="cartFeedbackMsg" class="muted-label" style="display:block; margin-bottom:8px; color:#0f766e;"></span>
+
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" id="addToCartBtn" class="btn-copy" style="padding:12px 16px;">Add to Cart</button>
+            <button type="submit" id="orderSubmitBtn" class="btn-primary" style="flex:1;">Order Now</button>
+          </div>
+        </form>
+
+        <div class="info-card" id="customerRulesCard" style="margin-top:14px; padding:12px 14px; border-radius:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:0.95rem;">Buyer Rules</strong>
+              <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
+                Free swap for wrong color/size or defects. Customer mistakes may incur delivery fees.
+              </p>
+            </div>
+            <button type="button" id="openCustomerRulesBtn" class="btn-copy">Rules</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>DropPay - Simple, trusted Cash on Delivery marketplace.</p>
+    </div>
+  </footer>
+
+  <div id="customerRulesModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+    <div class="order-box" style="max-width:460px; width:100%; margin:0; position:relative;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <h2 style="margin:0; font-size:1.15rem;">Customer Rules</h2>
+        <button type="button" id="closeCustomerRulesBtn" class="btn-copy">Close</button>
+      </div>
+      <ul style="margin:12px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.92rem;">
+        <li><strong>Wrong item or defect:</strong> Free exchange or fix if the merchant or rider sent the wrong color, size, or damaged item.</li>
+        <li><strong>Customer mistake:</strong> Swaps after dispatch for buyer preference may require a delivery/return fee.</li>
+        <li><strong>Time &amp; condition:</strong> Report within 24 hours, unused, with original tags and packaging.</li>
+        <li><strong>Proof &amp; review:</strong> Claims require the order ID, selected color, and delivery proof; admin makes the final call.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script src="../js/data.js"></script>
+  <script src="../js/cart.js"></script>
+  <script src="../js/product.js"></script>
+  <script src="../js/customer-rules.js"></script>
+</body>

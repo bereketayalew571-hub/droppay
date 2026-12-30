@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DropPay — Delivery Rider Portal</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="brand-logo">DropPay <span class="muted-label" style="font-size:0.8rem;">Rider</span></a>
+      <nav class="main-nav" aria-label="Rider navigation">
+        <a href="../index.html">Home</a>
+        <button type="button" id="riderLogoutBtn" class="btn-copy" style="display:none;">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 24px 16px 48px;">
+    <!-- Sign In Section -->
+    <section id="riderLoginSection" class="order-box" style="max-width: 440px; margin: 24px auto;">
+      <h1>Rider Sign In</h1>
+      <p class="muted-label" style="margin-bottom: 16px;">
+        Enter your Rider phone number and PIN to view assigned deliveries.
+      </p>
+      <form id="riderLoginForm" style="display:flex; flex-direction:column; gap:12px;">
+        <div>
+          <label for="riderPhone"><strong>Phone Number</strong></label>
+          <input type="text" id="riderPhone" placeholder="e.g. 0911223344" required />
+        </div>
+        <div>
+          <label for="riderPin"><strong>PIN</strong></label>
+          <div style="display:flex; gap:8px;">
+            <input type="password" id="riderPin" placeholder="4-digit PIN (demo: 1234)" required style="flex:1;" />
+            <button type="button" id="toggleRiderPin" class="btn-copy">Show</button>
+          </div>
+        </div>
+        <p id="riderLoginError" class="field-error" style="min-height:18px;"></p>
+        <button type="submit" class="btn-primary">Sign In</button>
+      </form>
+      <p class="muted-label" style="margin-top:14px; font-size:0.85rem;">
+        Demo Rider: <strong>0911223344</strong> / PIN: <strong>1234</strong>
+      </p>
+    </section>
+
+    <!-- Dashboard Section -->
+    <section id="riderDashboardSection" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+        <div>
+          <h1 id="riderNameTitle" style="margin:0;">Rider Dashboard</h1>
+          <p class="muted-label" style="margin:4px 0 0;">Assigned Cash on Delivery orders &amp; batch pickups</p>
+        </div>
+        <div>
+          <label for="riderStatusFilter" class="muted-label">View:</label>
+          <select id="riderStatusFilter">
+            <option value="active">Active Deliveries</option>
+            <option value="completed">Delivered / Failed</option>
+            <option value="all">All Assigned</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:24px;">
+        <div class="info-card">
+          <div class="muted-label">Active Tasks</div>
+          <h2 id="statRiderActive" style="margin:6px 0 0;">0</h2>
+        </div>
+        <div class="info-card">
+          <div class="muted-label">Delivered</div>
+          <h2 id="statRiderDelivered" style="margin:6px 0 0;">0</h2>
+        </div>
+        <div class="info-card">
+          <div class="muted-label">COD to Collect</div>
+          <h2 id="statRiderCod" style="margin:6px 0 0;">0 ETB</h2>
+        </div>
+      </div>
+<!-- Assigned Orders List -->
+        <div id="riderOrdersContainer" style="display:flex; flex-direction:column; gap:16px;"></div>
+
+        <div class="info-card" id="riderRulesCard" style="margin-top:14px; padding:12px 14px; border-radius:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:0.95rem;">Rider Rules</strong>
+              <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
+                Damage or loss after pickup may affect settlement. Always attach receipt/delivery proof.
+              </p>
+            </div>
+            <button type="button" id="openRiderRulesBtn" class="btn-copy">Rules</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="riderRulesModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+      <div class="order-box" style="max-width:460px; width:100%; margin:0; position:relative;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+          <h2 style="margin:0; font-size:1.15rem;">Rider Rules</h2>
+          <button type="button" id="closeRiderRulesBtn" class="btn-copy">Close</button>
+        </div>
+        <ul style="margin:12px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.92rem;">
+          <li><strong>Transit damage or loss:</strong> Damage or missing items after merchant pickup may be reviewed against your settlement.</li>
+          <li><strong>Proof protects you:</strong> Keep pickup code, status updates, and receipt/delivery photos clear to avoid false claims.</li>
+          <li><strong>Check variants:</strong> Confirm item count, color, and size match the order before leaving pickup.</li>
+          <li><strong>Admin decision:</strong> Disputes are resolved by Admin using <code>orderId</code>, <code>statusHistory</code>, and photo proof.</li>
+        </ul>
+      </div>
+    </div>
+
+    <script src="../js/rider.js"></script>
+    <script src="../js/rider-rules.js"></script>
+  </body>
+</html>

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Collection — DropPay</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="brand">
+        <span class="brand-logo" aria-hidden="true">DP</span>
+        <span class="brand-name">DropPay</span>
+      </a>
+      <nav class="header-nav" aria-label="Primary navigation">
+        <a href="../index.html" class="nav-link">Home</a>
+        <a href="collection.html" class="nav-link">All Products</a>
+        <a href="track.html" class="nav-link">Track Order</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <a href="../index.html" class="back-link">← Back to Collections</a>
+    <h1 id="collectionTitle">Collection</h1>
+
+    <div class="filter-pills" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+      <a href="collection.html" class="btn-copy" data-cat-link="all">All</a>
+      <a href="collection.html?category=men" class="btn-copy" data-cat-link="men">Men</a>
+      <a href="collection.html?category=women" class="btn-copy" data-cat-link="women">Women</a>
+      <a href="collection.html?category=shoes" class="btn-copy" data-cat-link="shoes">Shoes</a>
+    </div>
+
+    <div class="search-bar-wrap">
+      <input
+        type="search"
+        id="searchInput"
+        class="search-input"
+        placeholder="Search by product name or brand..."
+        aria-label="Search products"
+      />
+    </div>
+
+    <section id="productGrid" class="product-grid" aria-live="polite"></section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>DropPay — Simple, trusted Cash on Delivery marketplace.</p>
+    </div>
+  </footer>
+
+  <script src="../js/data.js"></script>
+  <script src="../js/collection.js"></script>
+</body>
+</html>

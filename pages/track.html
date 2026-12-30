@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Track Order — DropPay</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="brand">
+        <span class="brand-logo" aria-hidden="true">DP</span>
+        <span class="brand-name">DropPay</span>
+      </a>
+      <nav class="header-nav">
+        <a href="../index.html" class="nav-link">Home</a>
+        <a href="track.html" class="nav-link">Track Order</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <a href="../index.html" class="back-link">← Back to Collections</a>
+    <h1>Track Your Order</h1>
+    <p class="muted-label">Search using your Order ID (e.g. DP-2899) or your 09/07 phone number.</p>
+
+    <form id="trackForm" class="search-bar-wrap" style="display:flex; gap:10px; flex-wrap:wrap;">
+      <input
+        type="text"
+        id="trackQuery"
+        class="search-input"
+        placeholder="Enter Order ID or Phone Number..."
+        required
+      />
+      <button type="submit" class="btn-primary" style="width:auto; padding:12px 22px;">Track</button>
+    </form>
+
+    <section id="trackResults"></section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>DropPay — Simple, trusted Cash on Delivery marketplace.</p>
+    </div>
+  </footer>
+
+  <script src="../js/track.js"></script>
+  <script src="../js/order-media.js"></script>
+</body>
+</html>

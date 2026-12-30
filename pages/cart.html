@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cart &amp; Checkout — DropPay</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="brand">
+        <span class="brand-logo" aria-hidden="true">DP</span>
+        <span class="brand-name">DropPay</span>
+      </a>
+      <nav class="header-nav">
+        <a href="../index.html" class="nav-link">Home</a>
+        <a href="collection.html" class="nav-link">All Products</a>
+        <a href="cart.html" class="nav-link">Cart (<span id="cartCount">0</span>)</a>
+        <a href="track.html" class="nav-link">Track Order</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <a href="collection.html" class="back-link">← Continue Shopping</a>
+    <h1>Your Cart</h1>
+
+    <section class="cart-layout" style="display:grid; grid-template-columns:1.6fr 1fr; gap:24px; align-items:start;">
+      <div id="cartItemsWrap" class="order-box">
+        <p class="muted-label">Loading cart...</p>
+      </div>
+
+      <aside class="order-box">
+        <h2>Order Summary</h2>
+        <p class="muted-label" style="margin-bottom:8px;">
+          Subtotal: <strong id="cartSubtotal">0 ETB</strong>
+        </p>
+        <p class="muted-label" style="margin-bottom:8px;">
+          Delivery fee (charged once per checkout): <strong id="cartDeliveryFee">0 ETB</strong>
+        </p>
+        <p style="font-size:18px; font-weight:700; margin:10px 0 16px;">
+          Total: <span id="cartTotal">0 ETB</span>
+        </p>
+
+        <form id="cartCheckoutForm" class="order-form" novalidate>
+          <div class="field">
+            <label for="checkoutName">Full Name</label>
+            <input type="text" id="checkoutName" required placeholder="Enter your name" />
+            <span class="field-error" id="checkoutNameErr"></span>
+          </div>
+
+          <div class="field">
+            <label for="checkoutPhone">Phone Number</label>
+            <input type="tel" id="checkoutPhone" required placeholder="09... or 07... / +251 9..." />
+            <span class="field-error" id="checkoutPhoneErr"></span>
+          </div>
+
+          <div class="field">
+            <label for="checkoutAddress">Delivery Address</label>
+            <input type="text" id="checkoutAddress" required placeholder="City, area, street or landmark" />
+            <span class="field-error" id="checkoutAddressErr"></span>
+          </div>
+
+          <span class="field-error" id="checkoutGlobalErr"></span>
+          <button type="submit" id="checkoutSubmitBtn" class="btn-primary">Place Cash on Delivery Order</button>
+        </form>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>DropPay — Simple, trusted Cash on Delivery marketplace.</p>
+    </div>
+  </footer>
+
+  <script src="../js/data.js"></script>
+  <script src="../js/cart.js"></script>
+  <script src="../js/cart-page.js"></script>
+  <script src="../js/order-media.js"></script>
+</body>
+</html>

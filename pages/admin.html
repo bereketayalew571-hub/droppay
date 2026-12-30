@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DropPay — Admin Console</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="brand">
+        <span class="brand-mark">DP</span>
+        <span class="brand-name">DropPay</span>
+      </a>
+      <nav class="nav-links" aria-label="Admin navigation">
+        <a href="../index.html">Storefront</a>
+        <button type="button" id="adminLogoutBtn" class="btn-copy" style="display:none;">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Admin Login -->
+    <section id="adminLoginSection" class="auth-card">
+      <span class="card-badge">Admin Access</span>
+      <h1>Admin Sign In</h1>
+      <p class="muted-label">
+        Approve merchants, monitor orders, and manage global COD configuration.
+      </p>
+
+      <form id="adminLoginForm" class="order-form" novalidate>
+        <div class="field">
+          <label for="adminEmail">Email</label>
+          <input type="email" id="adminEmail" placeholder="admin@droppay.com" required />
+        </div>
+
+        <div class="field">
+          <label for="adminPassword">Password</label>
+          <div class="password-wrap">
+            <input type="password" id="adminPassword" placeholder="Enter password" required />
+            <button type="button" id="toggleAdminPassBtn" class="btn-eye">Show</button>
+          </div>
+        </div>
+
+        <span id="adminLoginError" class="field-error"></span>
+        <button type="submit" class="btn-primary">Sign In to Admin Console</button>
+      </form>
+
+      <div class="demo-creds">
+        <strong>Demo Admin Account (Prototype):</strong><br />
+        Email: <code>admin@droppay.com</code> / Password: <code>admin123</code>
+      </div>
+    </section>
+
+    <!-- Admin Dashboard -->
+    <section id="adminDashboardSection" style="display:none;">
+      <div class="dash-header">
+        <div>
+          <span class="card-badge">Operations Console</span>
+          <h1>DropPay Admin Console</h1>
+        </div>
+        <div class="dash-tabs">
+          <button type="button" class="tab-btn admin-tab active" data-tab="tabMerchants">Merchants</button>
+          <button type="button" class="tab-btn admin-tab" data-tab="tabOrders">All Orders</button>
+          <button type="button" class="tab-btn admin-tab" data-tab="tabProducts">Products</button>
+          <button type="button" class="tab-btn admin-tab" data-tab="tabConfig">Global Config</button>
+        </div>
+      </div>
+
+      <!-- Summary Stats -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="muted-label">Pending Merchants</span>
+          <strong id="statPendingMerchants">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="muted-label">Active Merchants</span>
+          <strong id="statActiveMerchants">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="muted-label">Total Orders</span>
+          <strong id="statAdminOrders">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="muted-label">Delivery Fee</span>
+          <strong id="statDeliveryFee">150 ETB</strong>
+        </div>
+      </div>
+
+      <!-- Tab 1: Merchants -->
+      <div id="tabMerchants" class="tab-panel order-box">
+        <h3>Merchant Accounts &amp; Approvals</h3>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+          <input
+            type="search"
+            id="adminMerchantSearch"
+            placeholder="Search store, email, phone, ID, bank..."
+            style="flex:1; min-width:220px; padding:9px 12px;"
+          />
+          <select id="adminMerchantStatusFilter" style="padding:9px 12px;">
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="active">Active</option>
+            <option value="suspended">Suspended</option>
+          </select>
+          <select id="adminMerchantPayoutFilter" style="padding:9px 12px;">
+            <option value="all">All Payouts</option>
+            <option value="has_payout">Has Payout Account</option>
+            <option value="missing_payout">Missing Payout Account</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Store</th>
+                <th>Contact</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminMerchantsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 2: All Orders -->
+      <div id="tabOrders" class="tab-panel order-box" style="display:none;">
+        <h3>All Marketplace Orders</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Merchant &amp; Item</th>
+                <th>Customer</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th>Update</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminOrdersBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3: Products -->
+      <div id="tabProducts" class="tab-panel order-box" style="display:none;">
+        <h3>All Listed Products</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Merchant</th>
+                <th>Category</th>
+                <th>Price</th>
+                <th>Stock</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminProductsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 4: Global Config -->
+      <div id="tabConfig" class="tab-panel order-box" style="display:none;">
+        <h3>Global COD &amp; Banking Settings</h3>
+        <form id="adminConfigForm" class="order-form" novalidate>
+          <div class="field">
+            <label for="cfgDeliveryFee">Delivery Fee (ETB)</label>
+            <input type="number" id="cfgDeliveryFee" min="0" step="1" required />
+          </div>
+
+          <div class="field">
+            <label for="cfgBankName">Bank / Wallet Name</label>
+            <input type="text" id="cfgBankName" placeholder="e.g. Commercial Bank of Ethiopia" required />
+          </div>
+
+          <div class="field">
+            <label for="cfgAccountName">Account Holder Name</label>
+            <input type="text" id="cfgAccountName" placeholder="e.g. DropPay Technologies" required />
+          </div>
+
+          <div class="field">
+            <label for="cfgAccountNumber">Account / Telebirr Number</label>
+            <input type="text" id="cfgAccountNumber" placeholder="e.g. 1000XXXXXXXXX" required />
+          </div>
+
+          <span id="configStatusMsg" class="field-error"></span>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="submit" class="btn-primary" style="width:auto; padding:12px 20px;">
+              Save Configuration
+            </button>
+            <button type="button" id="resetDemoDataBtn" class="btn-copy btn-danger">
+              Reset Prototype Data
+            </button>
+          </div>
+   </form>
+        </div>
+
+        <!-- Compact Dispute Review Box -->
+        <div class="info-card" id="adminDisputePanel" style="margin-top:16px; padding:14px; border-radius:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:1rem;">Dispute &amp; Proof Review</strong>
+              <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
+                Check orderId, variant match, statusHistory, and uploaded photos before resolving.
+              </p>
+            </div>
+            <select id="disputeFaultSelect" class="btn-copy" style="padding:6px 10px;">
+              <option value="none">Fault: Pending</option>
+              <option value="merchant">Merchant Fault</option>
+              <option value="rider">Rider Fault</option>
+              <option value="customer">Customer Fault</option>
+            </select>
+          </div>
+
+          <div id="disputeOrderPreview" style="margin-top:12px; font-size:0.9rem;"></div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+            <button type="button" id="resolveSwapBtn" class="btn-copy">Approve Swap</button>
+            <button type="button" id="resolveRefundBtn" class="btn-copy">Approve Refund/Fee</button>
+            <button type="button" id="rejectClaimBtn" class="btn-copy">Reject Claim</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p>DropPay - Multi-tenant Cash on Delivery Marketplace (Prototype Admin Console)</p>
+      </div>
+    </footer>
+
+    <script src="../js/data.js"></script>
+    <script src="../js/admin.js"></script>
+    <script src="../js/portal-order-media.js"></script>
+    <script src="../js/admin-disputes.js"></script>
+  </body>
+</html>
