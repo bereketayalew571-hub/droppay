@@ -876,3 +876,32 @@ body {
 #riderLogoutBtn.btn-copy:hover {
   background: #dc2626;
 }
+@media (max-width: 600px) {
+  .products-grid,
+  .collections-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .category-pills,
+  .filter-bar {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding-bottom: 6px;
+  }
+
+  .hero-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .hero-search input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
