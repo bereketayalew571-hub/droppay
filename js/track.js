@@ -1,5 +1,8 @@
 (function () {
   const ORDERS_KEY = "droppay_orders";
+  const API_BASE = window.DROPPAY_API_BASE || "http://localhost:4000";
+  const FETCH_TIMEOUT_MS = 8000;
+
   const form = document.getElementById("trackForm");
   const input = document.getElementById("trackQuery");
   const resultsEl = document.getElementById("trackResults");
@@ -14,6 +17,8 @@
   ];
 
   let lastQuery = { raw: "", mode: "" };
+  let isSyncing = false;
+  const cancellingKeys = new Set();
 
   function escapeHtml(str) {
     return String(str || "")
@@ -39,7 +44,25 @@
   }
 
   function saveOrders(list) {
-    localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
+    try {
+      localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
+    } catch (_) {
+      // Ignore storage quota errors
+    }
+  }
+
+  function fetchWithTimeout(url, options = {}) {
+    const controller = "AbortController" in window ? new AbortController() : null;
+    const timeoutId = controller
+      ? window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+      : null;
+
+    return fetch(url, {
+      ...options,
+      signal: controller ? controller.signal : undefined
+    }).finally(() => {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    });
   }
 
   function getStepIndex(status) {
@@ -157,14 +180,17 @@
           Math.max(1, Number(o.quantity || 1)),
       0
     );
-    const deliveryFee = items.reduce(
-      (sum, o) => sum + Math.max(0, Number(o.deliveryFee || 0)),
-      0
-    );
-    const grandTotal = items.reduce(
-      (sum, o) => sum + Number(o.totalPrice || 0),
-      0
-    );
+    const deliveryFee =
+      first.batchDeliveryFee !== undefined
+        ? Math.max(0, Number(first.batchDeliveryFee || 0))
+        : items.reduce(
+            (maxFee, o) => Math.max(maxFee, Math.max(0, Number(o.deliveryFee || 0))),
+            0
+          );
+    const grandTotal =
+      first.batchTotalPrice !== undefined
+        ? Number(first.batchTotalPrice || 0)
+        : subtotal + deliveryFee;
 
     const riderHtml = first.riderName
       ? `<p class="muted-label" style="margin:4px 0;"><strong>Assigned Rider:</strong> ${escapeHtml(first.riderName)}</p>`
@@ -286,12 +312,97 @@
     renderResults(phoneMatches, allOrders, "phone");
   }
 
+  async function fetchTrackOrdersFromBackend(query) {
+    const trimmed = String(query || "").trim();
+    if (!trimmed) return null;
+
+    const urls = [
+      `${API_BASE}/api/orders/track?q=${encodeURIComponent(trimmed)}`,
+      `${API_BASE}/api/orders/${encodeURIComponent(trimmed.toUpperCase())}`
+    ];
+
+    for (const url of urls) {
+      try {
+        const res = await fetchWithTimeout(url, { cache: "no-store" });
+        if (!res.ok) continue;
+        const data = await res.json();
+
+        if (Array.isArray(data)) return data;
+        if (Array.isArray(data?.orders)) return data.orders;
+        if (data?.order && data.order.orderId) return [data.order];
+        if (data?.orderId) return [data];
+      } catch (_) {
+        // Fallback to next URL or localStorage cache
+      }
+    }
+    return null;
+  }
+
+  async function refreshTrackFromBackend(explicitQuery) {
+    const raw = (
+      explicitQuery ||
+      (input ? input.value : "") ||
+      lastQuery.raw ||
+      ""
+    ).trim();
+    if (!raw || isSyncing) return;
+
+    isSyncing = true;
+    try {
+      const remoteList = await fetchTrackOrdersFromBackend(raw);
+      if (Array.isArray(remoteList) && remoteList.length) {
+        const localOrders = readOrders();
+        const byId = new Map(localOrders.map((o) => [o.orderId, o]));
+        remoteList.forEach((item) => {
+          if (item && item.orderId) {
+            byId.set(item.orderId, { ...(byId.get(item.orderId) || {}), ...item });
+          }
+        });
+        saveOrders(Array.from(byId.values()));
+      }
+      runSearch(raw);
+    } finally {
+      isSyncing = false;
+    }
+  }
+
+  async function syncCancellationToBackend(orderId, reason) {
+    const actionKey = `cancel_${orderId}`;
+    const url = `${API_BASE}/api/orders/${encodeURIComponent(orderId)}/cancel`;
+    const body = { status: "Cancelled", cancelledBy: "customer", reason };
+
+    if (window.DropPaySyncQueue?.enqueue) {
+      window.DropPaySyncQueue.enqueue({
+        url,
+        method: "PATCH",
+        headers: { "X-Client-Action-Id": actionKey },
+        body
+      });
+      return;
+    }
+
+    try {
+      await fetchWithTimeout(url, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Client-Action-Id": actionKey
+        },
+        body: JSON.stringify(body)
+      });
+    } catch (_) {
+      // Keep local cancelled state if offline
+    }
+  }
+
   if (resultsEl) {
-    resultsEl.addEventListener("click", (e) => {
+    resultsEl.addEventListener("click", async (e) => {
       const btn = e.target.closest(".btn-cancel-track");
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       const orderId = btn.getAttribute("data-order-id");
       const batchId = btn.getAttribute("data-batch-id");
+      const lockKey = batchId ? `batch:${batchId}` : `order:${orderId}`;
+      if (cancellingKeys.has(lockKey)) return;
 
       const ok = window.confirm(
         batchId
@@ -300,27 +411,62 @@
       );
       if (!ok) return;
 
-      const orders = readOrders();
-      orders.forEach((o, i) => {
-        const match = batchId ? o.batchId === batchId : o.orderId === orderId;
-        if (match && (o.status || "Pending Confirmation") === "Pending Confirmation") {
-          orders[i] = {
-            ...o,
-            status: "Cancelled",
-            cancelledAt: new Date().toISOString(),
-            cancelledBy: "customer"
-          };
+      cancellingKeys.add(lockKey);
+      btn.disabled = true;
+      const prevText = btn.textContent;
+      btn.textContent = "Cancelling...";
+
+      try {
+        const orders = readOrders();
+        const now = new Date().toISOString();
+        const affectedIds = [];
+
+        orders.forEach((o, i) => {
+          const match = batchId ? o.batchId === batchId : o.orderId === orderId;
+          if (match && (o.status || "Pending Confirmation") === "Pending Confirmation") {
+            orders[i] = {
+              ...o,
+              status: "Cancelled",
+              cancelledAt: now,
+              cancelledBy: "customer"
+            };
+            affectedIds.push(o.orderId);
+          }
+        });
+
+        saveOrders(orders);
+        if (lastQuery.raw) runSearch(lastQuery.raw);
+
+        for (const id of affectedIds) {
+          await syncCancellationToBackend(id, "Cancelled by customer");
         }
-      });
-      saveOrders(orders);
-      if (lastQuery.raw) runSearch(lastQuery.raw);
+      } finally {
+        cancellingKeys.delete(lockKey);
+        if (document.body.contains(btn)) {
+          btn.disabled = false;
+          btn.textContent = prevText;
+        }
+      }
     });
   }
 
   if (form) {
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      runSearch(input ? input.value : "");
+      const q = input ? input.value : "";
+      runSearch(q);
+      refreshTrackFromBackend(q);
     });
+  }
+
+  window.DropPayTrackRefresh = refreshTrackFromBackend;
+  document.addEventListener("droppay:track-refresh", (e) => {
+    refreshTrackFromBackend(e?.detail?.query);
+  });
+
+  const initialQuery = (input && input.value.trim()) || "";
+  if (initialQuery) {
+    runSearch(initialQuery);
+    refreshTrackFromBackend(initialQuery);
   }
 })();

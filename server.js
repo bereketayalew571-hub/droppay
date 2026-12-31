@@ -1,9 +1,11 @@
+const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 const db = require("./db");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
+const IS_PROD = process.env.NODE_ENV === "production";
 
 const ALLOWED_DECISIONS = new Set([
   "Approved Swap",
@@ -11,8 +13,362 @@ const ALLOWED_DECISIONS = new Set([
   "Rejected"
 ]);
 
-app.use(cors());
+const ALLOWED_ORIGINS = String(process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (!ALLOWED_ORIGINS.length) {
+        return IS_PROD
+          ? callback(new Error("Not allowed by CORS"))
+          : callback(null, true);
+      }
+      if (ALLOWED_ORIGINS.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    }
+  })
+);
 app.use(express.json({ limit: "5mb" }));
+
+// --- Admin Auth, Session & Idempotency Store (SQLite) ---
+db.exec(`
+  CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'admin',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS idempotency_keys (
+    scope TEXT NOT NULL,
+    idem_key TEXT NOT NULL,
+    payload_hash TEXT NOT NULL,
+    status TEXT NOT NULL,
+    status_code INTEGER,
+    response_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (scope, idem_key)
+  );
+`);
+
+const stmtAdminByEmail = db.prepare(`SELECT * FROM admins WHERE LOWER(email) = LOWER(?)`);
+const stmtAdminById = db.prepare(`SELECT * FROM admins WHERE id = ?`);
+const stmtInsertAdmin = db.prepare(`
+  INSERT INTO admins (email, password_hash, role, created_at)
+  VALUES (@email, @password_hash, @role, @created_at)
+`);
+const stmtUpdateAdminPassword = db.prepare(`
+  UPDATE admins SET password_hash = ? WHERE id = ?
+`);
+const stmtInsertSession = db.prepare(`
+  INSERT INTO sessions (token_hash, role, subject_id, expires_at, created_at)
+  VALUES (@token_hash, @role, @subject_id, @expires_at, @created_at)
+`);
+const stmtSessionByHash = db.prepare(`SELECT * FROM sessions WHERE token_hash = ?`);
+const stmtDeleteSession = db.prepare(`DELETE FROM sessions WHERE token_hash = ?`);
+
+const stmtGetIdem = db.prepare(`
+  SELECT * FROM idempotency_keys WHERE scope = ? AND idem_key = ?
+`);
+const stmtInsertIdemInFlight = db.prepare(`
+  INSERT OR IGNORE INTO idempotency_keys (
+    scope, idem_key, payload_hash, status, created_at, updated_at
+  ) VALUES (?, ?, ?, 'in_flight', ?, ?)
+`);
+const stmtCompleteIdem = db.prepare(`
+  UPDATE idempotency_keys
+  SET status = 'completed', status_code = ?, response_json = ?, updated_at = ?
+  WHERE scope = ? AND idem_key = ?
+`);
+const stmtDeleteIdem = db.prepare(`
+  DELETE FROM idempotency_keys WHERE scope = ? AND idem_key = ?
+`);
+
+function hashPayload(payload) {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(payload || {}))
+    .digest("hex");
+}
+
+function getIdempotencyKey(req, bodyField) {
+  const headerKey = String(req.header("x-client-action-id") || "").trim();
+  const bodyKey = String((req.body && req.body[bodyField]) || "").trim();
+  return headerKey || bodyKey || "";
+}
+
+function requireIdempotency(scope, bodyField) {
+  return (req, res, next) => {
+    const key = getIdempotencyKey(req, bodyField);
+    if (!key) {
+      return res.status(400).json({
+        error: `Missing idempotency key (${bodyField} or X-Client-Action-Id)`
+      });
+    }
+
+    const payloadHash = hashPayload(req.body);
+    const now = new Date().toISOString();
+    const existing = stmtGetIdem.get(scope, key);
+
+    if (existing) {
+      if (existing.payload_hash !== payloadHash) {
+        return res.status(409).json({
+          error: "Idempotency key reused with a different payload."
+        });
+      }
+      if (existing.status === "completed") {
+        let parsed = {};
+        try {
+          parsed = JSON.parse(existing.response_json || "{}");
+        } catch (_) {
+          parsed = {};
+        }
+        res.setHeader("X-Idempotent-Replay", "true");
+        return res.status(existing.status_code || 200).json(parsed);
+      }
+      return res.status(409).json({
+        error: "Duplicate request is already in progress."
+      });
+    }
+
+    const inserted = stmtInsertIdemInFlight.run(scope, key, payloadHash, now, now);
+    if (inserted.changes === 0) {
+      return res.status(409).json({
+        error: "Duplicate request is already in progress."
+      });
+    }
+
+    const originalJson = res.json.bind(res);
+    res.json = (body) => {
+      const code = res.statusCode || 200;
+      if (code < 500) {
+        stmtCompleteIdem.run(
+          code,
+          JSON.stringify(body ?? {}),
+          new Date().toISOString(),
+          scope,
+          key
+        );
+      } else {
+        stmtDeleteIdem.run(scope, key);
+      }
+      return originalJson(body);
+    };
+
+    res.on("close", () => {
+      const current = stmtGetIdem.get(scope, key);
+      if (current && current.status === "in_flight") {
+        stmtDeleteIdem.run(scope, key);
+      }
+    });
+
+    req.idempotencyKey = key;
+    next();
+  };
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  const [salt, expectedHex] = String(storedHash || "").split(":");
+  if (!salt || !expectedHex) return false;
+  const actualBuf = crypto.scryptSync(String(password), salt, 64);
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(String(token)).digest("hex");
+}
+
+function ensureInitialAdmin() {
+  const email = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const password = String(process.env.ADMIN_PASSWORD || "").trim();
+  if (!email || !password) return;
+  if (stmtAdminByEmail.get(email)) return;
+
+  stmtInsertAdmin.run({
+    email,
+    password_hash: hashPassword(password),
+    role: "admin",
+    created_at: new Date().toISOString()
+  });
+}
+ensureInitialAdmin();
+
+function extractBearerToken(req) {
+  const auth = String(req.header("authorization") || "").trim();
+  if (!auth.toLowerCase().startsWith("bearer ")) return "";
+  return auth.slice(7).trim();
+}
+
+function resolveSession(req) {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const row = stmtSessionByHash.get(hashToken(token));
+  if (!row) return null;
+  if (Date.parse(row.expires_at) <= Date.now()) {
+    stmtDeleteSession.run(row.token_hash);
+    return null;
+  }
+  return row;
+}
+
+function createSession(role, subjectId, ttlHours = 12) {
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + ttlHours * 3600 * 1000).toISOString();
+  stmtInsertSession.run({
+    token_hash: hashToken(rawToken),
+    role,
+    subject_id: String(subjectId),
+    expires_at: expiresAt,
+    created_at: now.toISOString()
+  });
+  return { token: rawToken, expiresAt };
+}
+
+// --- Auth & Role-Based Access Control ---
+const ROLE_KEYS = {
+  admin: process.env.ADMIN_API_KEY || (IS_PROD ? "" : "dev-admin-key"),
+  merchant: process.env.MERCHANT_API_KEY || (IS_PROD ? "" : "dev-merchant-key"),
+  rider: process.env.RIDER_API_KEY || (IS_PROD ? "" : "dev-rider-key")
+};
+
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function extractApiKey(req) {
+  const headerKey = String(req.header("x-api-key") || "").trim();
+  if (headerKey) return headerKey;
+  const auth = String(req.header("authorization") || "").trim();
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    return auth.slice(7).trim();
+  }
+  return "";
+}
+
+function resolveRoleFromKey(key) {
+  for (const [role, secret] of Object.entries(ROLE_KEYS)) {
+    if (safeEqual(key, secret)) return role;
+  }
+  return null;
+}
+
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    const session = resolveSession(req);
+    if (session) {
+      if (!allowedRoles.includes(session.role)) {
+        return res.status(403).json({
+          error: `Role '${session.role}' is not allowed for this action`
+        });
+      }
+      req.authRole = session.role;
+      req.authSubjectId = session.subject_id;
+      return next();
+    }
+
+    if (IS_PROD && !allowedRoles.some((r) => Boolean(ROLE_KEYS[r]))) {
+      return res.status(503).json({ error: "Auth keys are not configured on server" });
+    }
+
+    const apiKey = extractApiKey(req);
+    if (!apiKey) {
+      return res.status(401).json({ error: "Missing session token or API key" });
+    }
+
+    const role = resolveRoleFromKey(apiKey);
+    if (!role) {
+      return res.status(403).json({ error: "Invalid API key" });
+    }
+
+    if (!allowedRoles.includes(role)) {
+      return res.status(403).json({
+        error: `Role '${role}' is not allowed for this action`
+      });
+    }
+
+    req.authRole = role;
+    return next();
+  };
+}
+
+// --- Admin Auth Endpoints ---
+app.post("/api/auth/admin/login", (req, res) => {
+  const email = String((req.body && req.body.email) || "").trim().toLowerCase();
+  const password = String((req.body && req.body.password) || "");
+  if (!email || !password) {
+    return res.status(400).json({ error: "Email and password are required" });
+  }
+
+  const admin = stmtAdminByEmail.get(email);
+  if (!admin || !verifyPassword(password, admin.password_hash)) {
+    return res.status(401).json({ error: "Invalid admin credentials" });
+  }
+
+  const session = createSession("admin", admin.id, 12);
+  return res.json({
+    ok: true,
+    role: "admin",
+    email: admin.email,
+    token: session.token,
+    expiresAt: session.expiresAt
+  });
+});
+
+app.post("/api/auth/admin/logout", (req, res) => {
+  const token = extractBearerToken(req);
+  if (token) stmtDeleteSession.run(hashToken(token));
+  return res.json({ ok: true });
+});
+
+app.post("/api/auth/admin/password", (req, res) => {
+  const session = resolveSession(req);
+  if (!session || session.role !== "admin") {
+    return res.status(401).json({ error: "Admin session required" });
+  }
+
+  const currentPassword = String((req.body && req.body.currentPassword) || "");
+  const newPassword = String((req.body && req.body.newPassword) || "");
+  if (!currentPassword || newPassword.length < 8) {
+    return res.status(400).json({
+      error: "Current password and new password (min 8 chars) required"
+    });
+  }
+
+  const admin = stmtAdminById.get(Number(session.subject_id));
+  if (!admin || !verifyPassword(currentPassword, admin.password_hash)) {
+    return res.status(401).json({ error: "Current password is incorrect" });
+  }
+
+  stmtUpdateAdminPassword.run(hashPassword(newPassword), admin.id);
+  return res.json({ ok: true });
+});
 
 // --- Prepared statements ---
 const stmtAllOrders = db.prepare(`SELECT * FROM orders ORDER BY updated_at DESC`);
@@ -146,7 +502,7 @@ function saveOrderRecord(orderObj, isNew) {
 
   const params = {
     id,
-    status: orderObj.status || "pending",
+    status: orderObj.status || "Pending Confirmation",
     delivery_status: orderObj.deliveryStatus || "",
     merchant_handover_confirmed: orderObj.merchantHandoverConfirmed ? 1 : 0,
     merchant_handover_at: orderObj.merchantHandoverAt || null,
@@ -205,8 +561,8 @@ app.get("/api/health", (req, res) => {
   res.json({ ok: true, service: "droppay-api", storage: "sqlite" });
 });
 
-// 2. Get all orders (supports ?orderId=DP-1365)
-app.get("/api/orders", (req, res) => {
+// 2. Get all orders (Role-protected: Admin, Merchant, Rider)
+app.get("/api/orders", requireRole("admin", "merchant", "rider"), (req, res) => {
   const orderId = String(req.query.orderId || "").trim();
   if (!orderId) {
     const rows = stmtAllOrders.all();
@@ -222,8 +578,8 @@ app.get("/api/orders", (req, res) => {
   return res.json(hydrateOrder(row));
 });
 
-// 2b. Get single order by ID
-app.get("/api/orders/:orderId", (req, res) => {
+// 2b. Get single order by ID (Role-protected: Admin, Merchant, Rider)
+app.get("/api/orders/:orderId", requireRole("admin", "merchant", "rider"), (req, res) => {
   const targetId = String(req.params.orderId || "").trim();
   if (!isValidOrderId(targetId)) {
     return res.status(400).json({ error: "Invalid orderId format" });
@@ -234,7 +590,94 @@ app.get("/api/orders/:orderId", (req, res) => {
   return res.json({ ok: true, order: hydrateOrder(row) });
 });
 
-// 3. Create or import orders (accepts { orders: [...] } OR { order: {...} })
+// 2c. Idempotent Customer Order Creation
+const createOrderTx = db.transaction((body, idemKey) => {
+  const rawId = getOrderId(body) || `DP-${crypto.randomInt(1000, 9999)}`;
+  const id = isValidOrderId(rawId) ? rawId : `DP-${crypto.randomInt(1000, 9999)}`;
+  const existing = stmtOrderByIdLower.get(id);
+  if (existing) {
+    return hydrateOrder(existing);
+  }
+
+  const now = new Date().toISOString();
+  const orderObj = {
+    ...body,
+    id,
+    orderId: id,
+    clientOrderId: idemKey,
+    status: body.status || "Pending Confirmation",
+    updatedAt: now
+  };
+  saveOrderRecord(orderObj, true);
+  stmtInsertHistory.run({
+    order_id: id,
+    status: orderObj.status,
+    note: "Order created",
+    created_at: now
+  });
+  return hydrateOrder(stmtOrderByIdLower.get(id));
+});
+
+app.post("/api/orders", requireIdempotency("orders:create", "clientOrderId"), (req, res) => {
+  const body = req.body || {};
+  if (!body.productName && !body.customerPhone) {
+    return res.status(400).json({ error: "Order details are required" });
+  }
+  const order = createOrderTx(body, req.idempotencyKey);
+  return res.status(201).json({ ok: true, order });
+});
+
+// 2d. Idempotent Customer Cancel
+const cancelOrderTx = db.transaction((targetId, reason) => {
+  const row = stmtOrderByIdLower.get(targetId);
+  if (!row) return { error: "Order not found", statusCode: 404 };
+  const order = hydrateOrder(row);
+  if (order.status === "Delivered") {
+    return { error: "Delivered orders cannot be cancelled", statusCode: 409 };
+  }
+  if (order.status === "Cancelled") {
+    return { order };
+  }
+
+  const now = new Date().toISOString();
+  const cleanReason = String(reason || "Cancelled by customer").trim();
+  stmtInsertHistory.run({
+    order_id: order.id,
+    status: "Cancelled",
+    note: cleanReason,
+    created_at: now
+  });
+
+  saveOrderRecord(
+    {
+      ...order,
+      status: "Cancelled",
+      cancelledAt: now,
+      cancelledBy: "customer",
+      updatedAt: now
+    },
+    false
+  );
+  return { order: hydrateOrder(stmtOrderByIdLower.get(order.id)) };
+});
+
+app.patch(
+  "/api/orders/:orderId/cancel",
+  requireIdempotency("orders:cancel", "clientActionId"),
+  (req, res) => {
+    const targetId = String(req.params.orderId || "").trim();
+    if (!isValidOrderId(targetId)) {
+      return res.status(400).json({ error: "Invalid orderId format" });
+    }
+    const result = cancelOrderTx(targetId, req.body && req.body.reason);
+    if (result.error) {
+      return res.status(result.statusCode || 400).json({ error: result.error });
+    }
+    return res.json({ ok: true, order: result.order });
+  }
+);
+
+// 3. Create or import orders (Merchant or Admin)
 const importTx = db.transaction((incoming) => {
   let imported = 0;
   for (const item of incoming) {
@@ -252,7 +695,7 @@ const importTx = db.transaction((incoming) => {
         if (!h || typeof h !== "object") continue;
         stmtInsertHistory.run({
           order_id: id,
-          status: h.status || merged.status || "pending",
+          status: h.status || merged.status || "Pending Confirmation",
           note: h.note || "",
           created_at: h.at || h.createdAt || new Date().toISOString()
         });
@@ -263,7 +706,7 @@ const importTx = db.transaction((incoming) => {
   return imported;
 });
 
-app.post("/api/orders/import", (req, res) => {
+app.post("/api/orders/import", requireRole("merchant", "admin"), (req, res) => {
   const body = req.body || {};
   const incoming = Array.isArray(body.orders)
     ? body.orders
@@ -282,20 +725,11 @@ app.post("/api/orders/import", (req, res) => {
   res.json({ ok: true, imported, count });
 });
 
-// 4. Rider status / failure update
+// 4. Rider status / failure update (Rider or Admin)
 const riderStatusTx = db.transaction((targetId, body) => {
-  const { status, deliveryStatus, note, proofImage, riderName, orderSnapshot } = body || {};
-  let row = stmtOrderByIdLower.get(targetId);
-  let order = row ? hydrateOrder(row) : null;
-
-  if (!order && orderSnapshot && typeof orderSnapshot === "object") {
-    const snapId = getOrderId(orderSnapshot) || targetId;
-    if (!isValidOrderId(snapId)) return { invalidSnapshot: true };
-    order = mergeOrderRecord({}, { ...orderSnapshot, id: snapId, orderId: snapId });
-    saveOrderRecord(order, true);
-    row = stmtOrderByIdLower.get(snapId);
-  }
-
+  const { status, deliveryStatus, note, proofImage, riderName } = body || {};
+  const row = stmtOrderByIdLower.get(targetId);
+  const order = row ? hydrateOrder(row) : null;
   if (!order) return null;
 
   const now = new Date().toISOString();
@@ -332,41 +766,33 @@ const riderStatusTx = db.transaction((targetId, body) => {
   return { order: hydrateOrder(stmtOrderByIdLower.get(order.id)) };
 });
 
-app.post("/api/orders/:orderId/rider-status", (req, res) => {
-  const targetId = String(req.params.orderId || "").trim();
-  if (!isValidOrderId(targetId)) {
-    return res.status(400).json({ error: "Invalid orderId format" });
-  }
-
-  const body = req.body || {};
-  const status = String(body.status || "").trim();
-  if (!status) {
-    return res.status(400).json({ error: "status is required" });
-  }
-
-  const result = riderStatusTx(targetId, { ...body, status });
-  if (result && result.invalidSnapshot) {
-    return res.status(400).json({ error: "Invalid orderSnapshot id" });
-  }
-  if (!result) return res.status(404).json({ error: "Order not found" });
-  res.json({ ok: true, order: result.order });
-});
-
-// 5. Admin dispute arbitration
-const disputeTx = db.transaction((targetId, body) => {
-  const { decision, fault, allowWithoutProof, orderSnapshot } = body || {};
-  let row = stmtOrderByIdLower.get(targetId);
-  let order = row ? hydrateOrder(row) : null;
-
-  if (!order && orderSnapshot && typeof orderSnapshot === "object") {
-    const snapId = getOrderId(orderSnapshot) || targetId;
-    if (!isValidOrderId(snapId)) {
-      return { error: "Invalid orderSnapshot id", statusCode: 400 };
+app.post(
+  "/api/orders/:orderId/rider-status",
+  requireRole("rider", "admin"),
+  requireIdempotency("rider:status", "clientActionId"),
+  (req, res) => {
+    const targetId = String(req.params.orderId || "").trim();
+    if (!isValidOrderId(targetId)) {
+      return res.status(400).json({ error: "Invalid orderId format" });
     }
-    order = mergeOrderRecord({}, { ...orderSnapshot, id: snapId, orderId: snapId });
-    saveOrderRecord(order, true);
-  }
 
+    const body = req.body || {};
+    const status = String(body.status || "").trim();
+    if (!status) {
+      return res.status(400).json({ error: "status is required" });
+    }
+
+    const result = riderStatusTx(targetId, { ...body, status });
+    if (!result) return res.status(404).json({ error: "Order not found" });
+    res.json({ ok: true, order: result.order });
+  }
+);
+
+// 5. Admin dispute arbitration (Admin only)
+const disputeTx = db.transaction((targetId, body) => {
+  const { decision, fault, allowWithoutProof } = body || {};
+  const row = stmtOrderByIdLower.get(targetId);
+  const order = row ? hydrateOrder(row) : null;
   if (!order) return { error: "Order not found", statusCode: 404 };
 
   const hasProofPhoto = Boolean(
@@ -415,7 +841,7 @@ const disputeTx = db.transaction((targetId, body) => {
   return { order: hydrateOrder(stmtOrderByIdLower.get(order.id)) };
 });
 
-app.post("/api/orders/:orderId/dispute", (req, res) => {
+app.post("/api/orders/:orderId/dispute", requireRole("admin"), (req, res) => {
   const targetId = String(req.params.orderId || "").trim();
   if (!isValidOrderId(targetId)) {
     return res.status(400).json({ error: "Invalid orderId format" });
@@ -444,19 +870,11 @@ app.post("/api/orders/:orderId/dispute", (req, res) => {
   res.json({ ok: true, order: result.order });
 });
 
-// 6. Merchant handover confirmation
+// 6. Merchant handover confirmation (Merchant, Rider, or Admin)
 const handoverTx = db.transaction((targetId, body) => {
-  const { merchantName, note, orderSnapshot } = body || {};
-  let row = stmtOrderByIdLower.get(targetId);
-  let order = row ? hydrateOrder(row) : null;
-
-  if (!order && orderSnapshot && typeof orderSnapshot === "object") {
-    const snapId = getOrderId(orderSnapshot) || targetId;
-    if (!isValidOrderId(snapId)) return { invalidSnapshot: true };
-    order = mergeOrderRecord({}, { ...orderSnapshot, id: snapId, orderId: snapId });
-    saveOrderRecord(order, true);
-  }
-
+  const { merchantName, note } = body || {};
+  const row = stmtOrderByIdLower.get(targetId);
+  const order = row ? hydrateOrder(row) : null;
   if (!order) return null;
 
   const now = new Date().toISOString();
@@ -491,22 +909,27 @@ const handoverTx = db.transaction((targetId, body) => {
   return { order: hydrateOrder(stmtOrderByIdLower.get(order.id)) };
 });
 
-app.post("/api/orders/:orderId/handover", (req, res) => {
-  const targetId = String(req.params.orderId || "").trim();
-  if (!isValidOrderId(targetId)) {
-    return res.status(400).json({ error: "Invalid orderId format" });
-  }
+app.post(
+  "/api/orders/:orderId/handover",
+  requireRole("merchant", "rider", "admin"),
+  requireIdempotency("merchant:handover", "clientActionId"),
+  (req, res) => {
+    const targetId = String(req.params.orderId || "").trim();
+    if (!isValidOrderId(targetId)) {
+      return res.status(400).json({ error: "Invalid orderId format" });
+    }
 
-  const result = handoverTx(targetId, req.body || {});
-  if (result && result.invalidSnapshot) {
-    return res.status(400).json({ error: "Invalid orderSnapshot id" });
+    const result = handoverTx(targetId, req.body || {});
+    if (!result) return res.status(404).json({ error: "Order not found" });
+    res.json({ ok: true, order: result.order });
   }
-  if (!result) return res.status(404).json({ error: "Order not found" });
-  res.json({ ok: true, order: result.order });
-});
+);
 
-// Central error handler (JSON parse & unexpected errors)
+// Central error handler (JSON parse, CORS & unexpected errors)
 app.use((err, req, res, next) => {
+  if (err && err.message === "Not allowed by CORS") {
+    return res.status(403).json({ error: "CORS origin denied" });
+  }
   if (err && err.type === "entity.parse.failed") {
     return res.status(400).json({ error: "Invalid JSON payload" });
   }
@@ -515,5 +938,5 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`DropPay API running on http://localhost:${PORT} (SQLite)`);
+  console.log(`DropPay API running on port ${PORT} (SQLite)`);
 });

@@ -6,7 +6,8 @@
   <title>Order Confirmation — DropPay</title>
   <link rel="stylesheet" href="../css/style.css" />
 </head>
-<body><header class="site-header">
+<body>
+  <header class="site-header">
     <div class="container header-inner">
       <a href="../index.html" class="brand">
         <span class="brand-logo" aria-hidden="true">DP</span>
@@ -18,9 +19,12 @@
       </nav>
     </div>
   </header>
-  
 
   <main class="container page-main">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+      <div id="orderSyncStatus" class="muted-label" style="font-size: 0.875rem;" aria-live="polite"></div>
+      <button type="button" id="orderRefreshBtn" class="btn-copy" style="font-size:0.8rem;">Refresh Status</button>
+    </div>
     <div id="orderSummary" class="order-box"></div>
     <div style="margin-top: 24px; max-width: 280px;">
       <a href="../index.html" class="btn-primary" style="text-align:center; text-decoration:none;">
@@ -38,5 +42,166 @@
   <script src="../js/data.js"></script>
   <script src="../js/order.js"></script>
   <script src="../js/order-media.js"></script>
+  <script>
+    (function () {
+      const API_BASE = window.DROPPAY_API_BASE || "http://localhost:4000";
+      const ORDERS_KEY = "droppay_orders";
+      const BACKOFF_MS = [15000, 30000, 60000];
+      const FETCH_TIMEOUT_MS = 8000;
+
+      const statusEl = document.getElementById("orderSyncStatus");
+      const refreshBtn = document.getElementById("orderRefreshBtn");
+
+      let isSyncing = false;
+      let retryCount = 0;
+      let timerId = null;
+
+      function getOrderId() {
+        const params = new URLSearchParams(window.location.search);
+        const fromQuery = (params.get("id") || params.get("orderId") || "").trim();
+        if (fromQuery) return fromQuery;
+        try {
+          return (sessionStorage.getItem("droppay_last_order_id") || "").trim();
+        } catch (_) {
+          return "";
+        }
+      }
+
+      function setSyncMessage(text) {
+        if (statusEl) statusEl.textContent = text;
+      }
+
+      function scheduleNextSync(delayMs) {
+        if (timerId !== null) window.clearTimeout(timerId);
+        timerId = window.setTimeout(() => {
+          if (document.visibilityState === "visible") {
+            syncOrderFromBackend("interval");
+          } else {
+            scheduleNextSync(BACKOFF_MS[0]);
+          }
+        }, delayMs);
+      }
+
+      function mergeOrderIntoCache(remoteOrder) {
+        if (!remoteOrder || !remoteOrder.orderId) return;
+        try {
+          const list = JSON.parse(localStorage.getItem(ORDERS_KEY) || "[]");
+          if (!Array.isArray(list)) return;
+          const idx = list.findIndex((o) => o.orderId === remoteOrder.orderId);
+          if (idx >= 0) {
+            list[idx] = { ...list[idx], ...remoteOrder };
+          } else {
+            list.unshift(remoteOrder);
+          }
+          localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
+        } catch (_) {
+          // Ignore storage quota/access errors
+        }
+      }
+
+      async function syncOrderFromBackend(reason) {
+        const orderId = getOrderId();
+        if (!orderId || isSyncing) return;
+
+        if (navigator.onLine === false) {
+          setSyncMessage("Offline — showing cached receipt.");
+          scheduleNextSync(BACKOFF_MS[0]);
+          return;
+        }
+
+        isSyncing = true;
+        if (refreshBtn && reason === "manual") {
+          refreshBtn.disabled = true;
+          refreshBtn.textContent = "Checking...";
+        }
+
+        const controller = "AbortController" in window ? new AbortController() : null;
+        const timeoutId = controller
+          ? window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+          : null;
+
+        try {
+          const res = await fetch(`${API_BASE}/api/orders/${encodeURIComponent(orderId)}`, {
+            cache: "no-store",
+            signal: controller ? controller.signal : undefined
+          });
+
+          if (res.status === 404) {
+            retryCount = 0;
+            setSyncMessage("Order not found on server — showing local receipt if available.");
+            return;
+          }
+          if (!res.ok) {
+            retryCount = Math.min(retryCount + 1, BACKOFF_MS.length - 1);
+            setSyncMessage("Weak connection / server unavailable — retrying automatically.");
+            return;
+          }
+
+          const data = await res.json();
+          const remoteOrder = data?.order || (data?.orderId ? data : null);
+          if (remoteOrder) {
+            mergeOrderIntoCache(remoteOrder);
+            document.dispatchEvent(
+              new CustomEvent("droppay:order-refresh", { detail: { order: remoteOrder } })
+            );
+          }
+
+          retryCount = 0;
+          setSyncMessage(`Synced live status • ${new Date().toLocaleTimeString()}`);
+        } catch (err) {
+          retryCount = Math.min(retryCount + 1, BACKOFF_MS.length - 1);
+          const timedOut = err && err.name === "AbortError";
+          setSyncMessage(
+            timedOut
+              ? "Connection timed out — showing cached receipt."
+              : "Offline / cached receipt view — retrying automatically."
+          );
+        } finally {
+          if (timeoutId !== null) window.clearTimeout(timeoutId);
+          isSyncing = false;
+          if (refreshBtn && reason === "manual") {
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = "Refresh Status";
+          }
+          scheduleNextSync(BACKOFF_MS[retryCount]);
+        }
+      }
+
+      window.DropPayOrderRefresh = () => syncOrderFromBackend("manual");
+
+      if (refreshBtn) {
+        refreshBtn.addEventListener("click", () => {
+          retryCount = 0;
+          syncOrderFromBackend("manual");
+        });
+      }
+
+      if (getOrderId()) {
+        syncOrderFromBackend("initial");
+
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            retryCount = 0;
+            syncOrderFromBackend("visibilitychange");
+          }
+        });
+
+        window.addEventListener("online", () => {
+          retryCount = 0;
+          syncOrderFromBackend("online");
+        });
+
+        window.addEventListener("offline", () => {
+          setSyncMessage("Offline — showing cached receipt.");
+        });
+
+        window.addEventListener("beforeunload", () => {
+          if (timerId !== null) window.clearTimeout(timerId);
+        });
+      } else {
+        if (refreshBtn) refreshBtn.style.display = "none";
+      }
+    })();
+  </script>
 </body>
 </html>

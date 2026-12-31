@@ -2,12 +2,12 @@ const DROPPAY_API_BASE = window.DROPPAY_API_BASE || "http://localhost:4000";
 
 async function syncDisputeToBackend(orderId, payload) {
   try {
-    const res = await fetch(
+    const res = await apiFetch(
       `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/dispute`,
       {
+        role: "admin",
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: payload
       }
     );
     const data = await res.json();

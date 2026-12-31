@@ -1,7 +1,6 @@
 (function () {
-  const params = new URLSearchParams(window.location.search);
-  const id = params.get("id");
   const box = document.getElementById("orderSummary");
+  if (!box) return;
 
   function readJson(key, fallback) {
     try {
@@ -14,6 +13,14 @@
     }
   }
 
+  function readSessionValue(key) {
+    try {
+      return (sessionStorage.getItem(key) || "").trim();
+    } catch (_) {
+      return "";
+    }
+  }
+
   function escapeHtml(str) {
     return String(str ?? "")
       .replace(/&/g, "&amp;")
@@ -21,6 +28,16 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function getOrderId() {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get("id") ||
+      params.get("orderId") ||
+      readSessionValue("droppay_last_order_id") ||
+      ""
+    ).trim();
   }
 
   function getPaymentAccount() {
@@ -51,133 +68,172 @@
     };
   }
 
-  const orders = readJson("droppay_orders", []);
-  const orderList = Array.isArray(orders) ? orders : [];
-  const lastOrder = readJson("droppay_last_order", null);
-  const order = orderList.find((o) => o.orderId === id) || lastOrder;
+  function renderOrder(overrideOrder) {
+    const id = getOrderId();
+    const orders = readJson("droppay_orders", []);
+    const orderList = Array.isArray(orders) ? orders : [];
+    const lastOrder = readJson("droppay_last_order", null);
 
-  if (!box) return;
+    const validOverride =
+      overrideOrder && (!id || String(overrideOrder.orderId || "") === id)
+        ? overrideOrder
+        : null;
 
-  if (!order) {
-    box.innerHTML = `<h1>No order found</h1><p class="muted-label">Please select a product to place an order.</p>`;
-    return;
+    const matchedFromList = id
+      ? orderList.find((o) => String(o.orderId || "") === id)
+      : null;
+    const matchedLast =
+      lastOrder && (!id || String(lastOrder.orderId || "") === id)
+        ? lastOrder
+        : null;
+
+    const order = validOverride || matchedFromList || matchedLast;
+
+    if (!order) {
+      box.innerHTML = `<h1>No order found</h1><p class="muted-label">Please select a product to place an order.</p>`;
+      return;
+    }
+
+    const account = getPaymentAccount();
+    const accNumber = account.accountNumber || "";
+    const currency = order.currency || "ETB";
+    const qty = Math.max(1, Number(order.quantity || 1));
+    const unitPrice = Math.max(0, Number(order.unitPrice || 0));
+    const deliveryFee = Math.max(0, Number(order.deliveryFee || 0));
+    const itemsSubtotal = unitPrice * qty;
+    const totalPrice = Number(order.totalPrice || itemsSubtotal + deliveryFee);
+
+    const batchOrders = order.batchId
+      ? orderList.filter((o) => o.batchId === order.batchId)
+      : [];
+    const isBatch = batchOrders.length > 1;
+
+    const batchSubtotal = batchOrders.reduce(
+      (sum, item) =>
+        sum +
+        Math.max(0, Number(item.unitPrice || 0)) *
+          Math.max(1, Number(item.quantity || 1)),
+      0
+    );
+
+    const batchDeliveryFee =
+      order.batchDeliveryFee !== undefined
+        ? Math.max(0, Number(order.batchDeliveryFee || 0))
+        : batchOrders.reduce(
+            (maxFee, item) => Math.max(maxFee, Math.max(0, Number(item.deliveryFee || 0))),
+            0
+          );
+
+    const batchGrandTotal =
+      order.batchTotalPrice !== undefined
+        ? Number(order.batchTotalPrice || 0)
+        : batchSubtotal + batchDeliveryFee;
+
+    const batchHtml = isBatch
+      ? `
+        <div class="info-card" style="margin-top:12px;">
+          <h3>Batch Checkout (${escapeHtml(order.batchId)})</h3>
+          <p class="muted-label" style="margin-bottom:8px;">
+            This order was placed together with ${batchOrders.length - 1} other item(s):
+          </p>
+          <ul style="margin:0; padding-left:18px;">
+            ${batchOrders
+              .map(
+                (item) => `
+              <li style="margin-bottom:4px;">
+                <a href="order.html?id=${encodeURIComponent(item.orderId)}">${escapeHtml(item.orderId)}</a> —
+                ${escapeHtml(item.productName)} (${escapeHtml(item.size || "—")} × ${Math.max(1, Number(item.quantity || 1))}) —
+                <strong>${Number(item.totalPrice || 0).toLocaleString()} ${escapeHtml(item.currency || currency)}</strong>
+              </li>
+            `
+              )
+              .join("")}
+          </ul>
+          <p class="muted-label" style="margin-top:10px;">
+            Batch Subtotal: <strong>${batchSubtotal.toLocaleString()} ${escapeHtml(currency)}</strong> •
+            Delivery (once): <strong>${batchDeliveryFee.toLocaleString()} ${escapeHtml(currency)}</strong><br />
+            <strong>Batch Total to Pay: ${batchGrandTotal.toLocaleString()} ${escapeHtml(currency)}</strong>
+          </p>
+        </div>
+      `
+      : "";
+
+    const deliveryLabel = isBatch
+      ? `Delivery: ${batchDeliveryFee.toLocaleString()} ${escapeHtml(currency)} (batch total)`
+      : `Delivery: ${deliveryFee.toLocaleString()} ${escapeHtml(currency)}`;
+
+    const statusBadge = order.status
+      ? `<div class="badge-success">Status: ${escapeHtml(order.status)}</div>`
+      : `<div class="badge-success">Order Received — Sent to Merchant &amp; Admin</div>`;
+
+    const imgSrc = order.image ? escapeHtml(order.image) : "";
+    const imageHtml = imgSrc
+      ? `<img src="${imgSrc}" alt="${escapeHtml(order.productName)}" onerror="this.style.display='none'" />`
+      : "";
+
+    box.innerHTML = `
+      ${statusBadge}
+      <div class="inline-copy-row">
+        <h1>Order ${escapeHtml(order.orderId)}</h1>
+        <button type="button" class="btn-copy" data-copy="${escapeHtml(order.orderId)}">Copy Order ID</button>
+      </div>
+      <p class="muted-label">Your order has been recorded accurately.</p>
+
+      <div class="order-item-row">
+        ${imageHtml}
+        <div>
+          <strong>${escapeHtml(order.productName)}</strong> (${escapeHtml(order.brand)})<br />
+          Size: <strong>${escapeHtml(order.size || "—")}</strong> • Qty: <strong>${qty}</strong><br />
+          Item: ${itemsSubtotal.toLocaleString()} ${escapeHtml(currency)} (${unitPrice.toLocaleString()} × ${qty}) + ${deliveryLabel}<br />
+          <strong>Total: ${totalPrice.toLocaleString()} ${escapeHtml(currency)}</strong>
+        </div>
+      </div>
+
+      ${batchHtml}
+
+      <div class="info-card">
+        <h3>Customer Details</h3>
+        <p><strong>Name:</strong> ${escapeHtml(order.customerName)}</p>
+        <p><strong>Phone:</strong> ${escapeHtml(order.customerPhone)}</p>
+        <p><strong>Address:</strong> ${escapeHtml(order.customerAddress)}</p>
+      </div>
+
+      <div class="info-card highlight-card">
+        <h3>Payment Account</h3>
+        <p><strong>Bank:</strong> ${escapeHtml(account.bankName)}</p>
+        <p><strong>Account Name:</strong> ${escapeHtml(account.accountName)}</p>
+        <div class="inline-copy-row">
+          <p><strong>Account Number:</strong> ${escapeHtml(accNumber || "-")}</p>
+          ${accNumber ? `<button type="button" class="btn-copy" data-copy="${escapeHtml(accNumber)}">Copy Account</button>` : ""}
+        </div>
+        <hr style="margin: 12px 0; border: none; border-top: 1px solid #cbd5e1;" />
+        <p><strong>Phone reminder:</strong> Please answer your phone when we call to confirm delivery.</p>
+        <p><strong>On delivery:</strong> Once you receive the order, pay to this account and show the receipt to the driver/delivery person.</p>
+      </div>
+    `;
   }
 
-  const account = getPaymentAccount();
-  const accNumber = account.accountNumber || "";
-  const currency = order.currency || "ETB";
-  const qty = Math.max(1, Number(order.quantity || 1));
-  const unitPrice = Math.max(0, Number(order.unitPrice || 0));
-  const deliveryFee = Math.max(0, Number(order.deliveryFee || 0));
-  const itemsSubtotal = unitPrice * qty;
-  const totalPrice = Number(order.totalPrice || itemsSubtotal + deliveryFee);
+  if (!box.dataset.copyBound) {
+    box.dataset.copyBound = "1";
+    box.addEventListener("click", async (e) => {
+      const btn = e.target.closest(".btn-copy");
+      if (!btn) return;
+      const text = btn.getAttribute("data-copy");
+      try {
+        await navigator.clipboard.writeText(text);
+        const prev = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = prev), 1500);
+      } catch {
+        btn.textContent = "Select manually";
+      }
+    });
+  }
 
-  const batchOrders = order.batchId
-    ? orderList.filter((o) => o.batchId === order.batchId)
-    : [];
-  const isBatch = batchOrders.length > 1;
+  window.DropPayOrderRender = renderOrder;
+  renderOrder();
 
-  const batchSubtotal = batchOrders.reduce(
-    (sum, item) =>
-      sum +
-      Math.max(0, Number(item.unitPrice || 0)) *
-        Math.max(1, Number(item.quantity || 1)),
-    0
-  );
-  const batchDeliveryFee = batchOrders.reduce(
-    (sum, item) => sum + Math.max(0, Number(item.deliveryFee || 0)),
-    0
-  );
-  const batchGrandTotal = batchOrders.reduce(
-    (sum, item) => sum + Number(item.totalPrice || 0),
-    0
-  );
-
-  const batchHtml = isBatch
-    ? `
-      <div class="info-card" style="margin-top:12px;">
-        <h3>Batch Checkout (${escapeHtml(order.batchId)})</h3>
-        <p class="muted-label" style="margin-bottom:8px;">
-          This order was placed together with ${batchOrders.length - 1} other item(s):
-        </p>
-        <ul style="margin:0; padding-left:18px;">
-          ${batchOrders
-            .map(
-              (item) => `
-            <li style="margin-bottom:4px;">
-              <a href="order.html?id=${encodeURIComponent(item.orderId)}">${escapeHtml(item.orderId)}</a> —
-              ${escapeHtml(item.productName)} (${escapeHtml(item.size || "—")} × ${Math.max(1, Number(item.quantity || 1))}) —
-              <strong>${Number(item.totalPrice || 0).toLocaleString()} ${escapeHtml(item.currency || currency)}</strong>
-            </li>
-          `
-            )
-            .join("")}
-        </ul>
-        <p class="muted-label" style="margin-top:10px;">
-          Batch Subtotal: <strong>${batchSubtotal.toLocaleString()} ${escapeHtml(currency)}</strong> •
-          Delivery (once): <strong>${batchDeliveryFee.toLocaleString()} ${escapeHtml(currency)}</strong><br />
-          <strong>Batch Total to Pay: ${batchGrandTotal.toLocaleString()} ${escapeHtml(currency)}</strong>
-        </p>
-      </div>
-    `
-    : "";
-
-  const deliveryLabel = isBatch
-    ? `Delivery: ${deliveryFee.toLocaleString()} ${escapeHtml(currency)} (batch total)`
-    : `Delivery: ${deliveryFee.toLocaleString()} ${escapeHtml(currency)}`;
-
-  box.innerHTML = `
-    <div class="badge-success">Order Received — Sent to Merchant &amp; Admin</div>
-    <div class="inline-copy-row">
-      <h1>Order ${escapeHtml(order.orderId)}</h1>
-      <button type="button" class="btn-copy" data-copy="${escapeHtml(order.orderId)}">Copy Order ID</button>
-    </div>
-    <p class="muted-label">Your order has been recorded accurately.</p>
-
-    <div class="order-item-row">
-      <img src="${escapeHtml(order.image)}" alt="${escapeHtml(order.productName)}" />
-      <div>
-        <strong>${escapeHtml(order.productName)}</strong> (${escapeHtml(order.brand)})<br />
-        Size: <strong>${escapeHtml(order.size || "—")}</strong> • Qty: <strong>${qty}</strong><br />
-        Item: ${itemsSubtotal.toLocaleString()} ${escapeHtml(currency)} (${unitPrice.toLocaleString()} × ${qty}) + ${deliveryLabel}<br />
-        <strong>Total: ${totalPrice.toLocaleString()} ${escapeHtml(currency)}</strong>
-      </div>
-    </div>
-
-    ${batchHtml}
-
-    <div class="info-card">
-      <h3>Customer Details</h3>
-      <p><strong>Name:</strong> ${escapeHtml(order.customerName)}</p>
-      <p><strong>Phone:</strong> ${escapeHtml(order.customerPhone)}</p>
-      <p><strong>Address:</strong> ${escapeHtml(order.customerAddress)}</p>
-    </div>
-
-    <div class="info-card highlight-card">
-      <h3>Payment Account</h3>
-      <p><strong>Bank:</strong> ${escapeHtml(account.bankName)}</p>
-      <p><strong>Account Name:</strong> ${escapeHtml(account.accountName)}</p>
-      <div class="inline-copy-row">
-        <p><strong>Account Number:</strong> ${escapeHtml(accNumber || "-")}</p>
-        ${accNumber ? `<button type="button" class="btn-copy" data-copy="${escapeHtml(accNumber)}">Copy Account</button>` : ""}
-      </div>
-      <hr style="margin: 12px 0; border: none; border-top: 1px solid #cbd5e1;" />
-      <p><strong>Phone reminder:</strong> Please answer your phone when we call to confirm delivery.</p>
-      <p><strong>On delivery:</strong> Once you receive the order, pay to this account and show the receipt to the driver/delivery person.</p>
-    </div>
-  `;
-
-  box.addEventListener("click", async (e) => {
-    const btn = e.target.closest(".btn-copy");
-    if (!btn) return;
-    const text = btn.getAttribute("data-copy");
-    try {
-      await navigator.clipboard.writeText(text);
-      const prev = btn.textContent;
-      btn.textContent = "Copied!";
-      setTimeout(() => (btn.textContent = prev), 1500);
-    } catch {
-      btn.textContent = "Select manually";
-    }
+  document.addEventListener("droppay:order-refresh", (e) => {
+    renderOrder(e?.detail?.order || null);
   });
 })();

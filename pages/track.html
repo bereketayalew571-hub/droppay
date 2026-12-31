@@ -25,7 +25,7 @@
     <h1>Track Your Order</h1>
     <p class="muted-label">Search using your Order ID (e.g. DP-2899) or your 09/07 phone number.</p>
 
-    <form id="trackForm" class="search-bar-wrap" style="display:flex; gap:10px; flex-wrap:wrap;">
+    <form id="trackForm" class="search-bar-wrap" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
       <input
         type="text"
         id="trackQuery"
@@ -33,7 +33,9 @@
         placeholder="Enter Order ID or Phone Number..."
         required
       />
-      <button type="submit" class="btn-primary" style="width:auto; padding:12px 22px;">Track</button>
+      <button type="submit" id="trackSubmitBtn" class="btn-primary" style="width:auto; padding:12px 22px;">Track</button>
+      <button type="button" id="trackRefreshBtn" class="btn-copy" style="display:none;">Refresh</button>
+      <span id="trackSyncStatus" class="muted-label" style="font-size:0.82rem;" aria-live="polite">Auto-sync: idle</span>
     </form>
 
     <section id="trackResults"></section>
@@ -47,5 +49,180 @@
 
   <script src="../js/track.js"></script>
   <script src="../js/order-media.js"></script>
+  <script>
+    (function () {
+      const BACKOFF_MS = [15000, 30000, 60000];
+      let timerId = null;
+      let isRefreshing = false;
+      let retryCount = 0;
+
+      const form = document.getElementById('trackForm');
+      const input = document.getElementById('trackQuery');
+      const submitBtn = document.getElementById('trackSubmitBtn');
+      const refreshBtn = document.getElementById('trackRefreshBtn');
+      const resultsEl = document.getElementById('trackResults');
+      const syncStatusEl = document.getElementById('trackSyncStatus');
+
+      function getCurrentQuery() {
+        const fromInput = (input?.value || '').trim();
+        if (fromInput) return fromInput;
+        const params = new URLSearchParams(window.location.search);
+        return (params.get('order') || params.get('id') || params.get('q') || '').trim();
+      }
+
+      function syncQueryToUrl(query) {
+        if (!query || !window.history?.replaceState) return;
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('order') === query) return;
+        url.searchParams.set('order', query);
+        window.history.replaceState({}, '', url.toString());
+      }
+
+      function scheduleNext(delayMs) {
+        if (timerId !== null) window.clearTimeout(timerId);
+        timerId = window.setTimeout(() => {
+          triggerTrackRefresh('interval');
+        }, delayMs);
+      }
+
+      async function triggerTrackRefresh(reason) {
+        const query = getCurrentQuery();
+        if (!query) {
+          if (refreshBtn) refreshBtn.style.display = 'none';
+          if (syncStatusEl) syncStatusEl.textContent = 'Auto-sync: idle';
+          scheduleNext(BACKOFF_MS[0]);
+          return;
+        }
+
+        if (refreshBtn) refreshBtn.style.display = 'inline-block';
+
+        if (isRefreshing) return;
+        if (document.visibilityState !== 'visible') {
+          scheduleNext(BACKOFF_MS[0]);
+          return;
+        }
+        if (reason === 'interval' && document.activeElement === input) {
+          scheduleNext(BACKOFF_MS[retryCount]);
+          return;
+        }
+
+        if (navigator.onLine === false) {
+          retryCount = Math.min(retryCount + 1, BACKOFF_MS.length - 1);
+          if (syncStatusEl) syncStatusEl.textContent = 'Offline — cached results';
+          scheduleNext(BACKOFF_MS[retryCount]);
+          return;
+        }
+
+        syncQueryToUrl(query);
+        isRefreshing = true;
+
+        if (reason === 'manual' && refreshBtn) {
+          refreshBtn.disabled = true;
+          refreshBtn.textContent = 'Checking...';
+        }
+        if (reason === 'submit' && submitBtn) {
+          submitBtn.disabled = true;
+        }
+
+        try {
+          if (typeof window.DropPayTrackRefresh === 'function') {
+            await window.DropPayTrackRefresh(query);
+          } else {
+            document.dispatchEvent(
+              new CustomEvent('droppay:track-refresh', { detail: { query, reason } })
+            );
+          }
+          retryCount = 0;
+          if (syncStatusEl) {
+            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            syncStatusEl.textContent = `Synced ${now}`;
+          }
+        } catch (err) {
+          console.warn('Track auto-refresh failed:', err);
+          retryCount = Math.min(retryCount + 1, BACKOFF_MS.length - 1);
+          if (syncStatusEl) syncStatusEl.textContent = 'Weak connection — retrying';
+        } finally {
+          isRefreshing = false;
+          if (submitBtn) submitBtn.disabled = false;
+          if (refreshBtn) {
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = 'Refresh';
+          }
+          scheduleNext(BACKOFF_MS[retryCount]);
+        }
+      }
+
+      function stopTimer() {
+        if (timerId !== null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
+      }
+
+      form?.addEventListener('submit', (e) => {
+        const query = getCurrentQuery();
+        if (!query) return;
+        syncQueryToUrl(query);
+        retryCount = 0;
+        if (typeof window.DropPayTrackRefresh === 'function') {
+          e.preventDefault();
+          triggerTrackRefresh('submit');
+        } else if (syncStatusEl) {
+          syncStatusEl.textContent = 'Auto-sync: 15s';
+        }
+      });
+
+      refreshBtn?.addEventListener('click', () => {
+        retryCount = 0;
+        triggerTrackRefresh('manual');
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          retryCount = 0;
+          triggerTrackRefresh('visibilitychange');
+        }
+      });
+
+      window.addEventListener('focus', () => {
+        triggerTrackRefresh('focus');
+      });
+
+      window.addEventListener('online', () => {
+        retryCount = 0;
+        triggerTrackRefresh('online');
+      });
+
+      window.addEventListener('offline', () => {
+        if (syncStatusEl) syncStatusEl.textContent = 'Offline — cached results';
+      });
+
+      if (resultsEl && 'MutationObserver' in window) {
+        const observer = new MutationObserver(() => {
+          if (getCurrentQuery() && refreshBtn) {
+            refreshBtn.style.display = 'inline-block';
+          }
+        });
+        observer.observe(resultsEl, { childList: true, subtree: true });
+      }
+
+      window.addEventListener('beforeunload', stopTimer);
+
+      window.__trackAutoRefresh = {
+        start: () => scheduleNext(BACKOFF_MS[0]),
+        stop: stopTimer,
+        now: () => triggerTrackRefresh('manual')
+      };
+
+      const initialQuery = getCurrentQuery();
+      if (initialQuery) {
+        if (input && !input.value.trim()) input.value = initialQuery;
+        if (refreshBtn) refreshBtn.style.display = 'inline-block';
+        triggerTrackRefresh('initial');
+      } else {
+        scheduleNext(BACKOFF_MS[0]);
+      }
+    })();
+  </script>
 </body>
 </html>

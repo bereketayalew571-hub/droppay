@@ -32,16 +32,13 @@
         <div>
           <label for="riderPin"><strong>PIN</strong></label>
           <div style="display:flex; gap:8px;">
-            <input type="password" id="riderPin" placeholder="4-digit PIN (demo: 1234)" required style="flex:1;" />
+            <input type="password" id="riderPin" placeholder="4-digit PIN" required style="flex:1;" />
             <button type="button" id="toggleRiderPin" class="btn-copy">Show</button>
           </div>
         </div>
         <p id="riderLoginError" class="field-error" style="min-height:18px;"></p>
         <button type="submit" class="btn-primary">Sign In</button>
       </form>
-      <p class="muted-label" style="margin-top:14px; font-size:0.85rem;">
-        Demo Rider: <strong>0911223344</strong> / PIN: <strong>1234</strong>
-      </p>
     </section>
 
     <!-- Dashboard Section -->
@@ -51,13 +48,16 @@
           <h1 id="riderNameTitle" style="margin:0;">Rider Dashboard</h1>
           <p class="muted-label" style="margin:4px 0 0;">Assigned Cash on Delivery orders &amp; batch pickups</p>
         </div>
-        <div>
-          <label for="riderStatusFilter" class="muted-label">View:</label>
-          <select id="riderStatusFilter">
-            <option value="active">Active Deliveries</option>
-            <option value="completed">Delivered / Failed</option>
-            <option value="all">All Assigned</option>
-          </select>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div>
+            <label for="riderStatusFilter" class="muted-label">View:</label>
+            <select id="riderStatusFilter">
+              <option value="active">Active Deliveries</option>
+              <option value="completed">Delivered / Failed</option>
+              <option value="all">All Assigned</option>
+            </select>
+          </div>
+          <span id="riderSyncStatus" class="muted-label" style="font-size:0.82rem;">Auto-sync: 15s</span>
         </div>
       </div>
 
@@ -76,39 +76,161 @@
           <h2 id="statRiderCod" style="margin:6px 0 0;">0 ETB</h2>
         </div>
       </div>
-<!-- Assigned Orders List -->
-        <div id="riderOrdersContainer" style="display:flex; flex-direction:column; gap:16px;"></div>
 
-        <div class="info-card" id="riderRulesCard" style="margin-top:14px; padding:12px 14px; border-radius:10px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-            <div>
-              <strong style="font-size:0.95rem;">Rider Rules</strong>
-              <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
-                Damage or loss after pickup may affect settlement. Always attach receipt/delivery proof.
-              </p>
-            </div>
-            <button type="button" id="openRiderRulesBtn" class="btn-copy">Rules</button>
+      <!-- Assigned Orders List -->
+      <div id="riderOrdersContainer" style="display:flex; flex-direction:column; gap:16px;"></div>
+
+      <div class="info-card" id="riderRulesCard" style="margin-top:14px; padding:12px 14px; border-radius:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div>
+            <strong style="font-size:0.95rem;">Rider Rules</strong>
+            <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
+              Damage or loss after pickup may affect settlement. Receipt proof is optional for MVP; failure reason is required.
+            </p>
           </div>
+          <button type="button" id="openRiderRulesBtn" class="btn-copy">Rules</button>
         </div>
-      </section>
-    </main>
-
-    <div id="riderRulesModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;">
-      <div class="order-box" style="max-width:460px; width:100%; margin:0; position:relative;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-          <h2 style="margin:0; font-size:1.15rem;">Rider Rules</h2>
-          <button type="button" id="closeRiderRulesBtn" class="btn-copy">Close</button>
-        </div>
-        <ul style="margin:12px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.92rem;">
-          <li><strong>Transit damage or loss:</strong> Damage or missing items after merchant pickup may be reviewed against your settlement.</li>
-          <li><strong>Proof protects you:</strong> Keep pickup code, status updates, and receipt/delivery photos clear to avoid false claims.</li>
-          <li><strong>Check variants:</strong> Confirm item count, color, and size match the order before leaving pickup.</li>
-          <li><strong>Admin decision:</strong> Disputes are resolved by Admin using <code>orderId</code>, <code>statusHistory</code>, and photo proof.</li>
-        </ul>
       </div>
-    </div>
+    </section>
+  </main>
 
-    <script src="../js/rider.js"></script>
-    <script src="../js/rider-rules.js"></script>
-  </body>
+  <div id="riderRulesModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+    <div class="order-box" style="max-width:460px; width:100%; margin:0; position:relative;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <h2 style="margin:0; font-size:1.15rem;">Rider Rules</h2>
+        <button type="button" id="closeRiderRulesBtn" class="btn-copy">Close</button>
+      </div>
+      <ul style="margin:12px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.92rem;">
+        <li><strong>Transit damage or loss:</strong> Damage or missing items after merchant pickup may be reviewed against your settlement.</li>
+        <li><strong>Proof is optional (MVP):</strong> Photo proof is not required to complete delivery, but attaching a receipt helps if disputed.</li>
+        <li><strong>Failed delivery reason:</strong> Always enter a clear reason when marking an order as failed.</li>
+        <li><strong>Check variants:</strong> Confirm item count, color, and size match the order before leaving pickup.</li>
+        <li><strong>Admin decision:</strong> Disputes are resolved by Admin using <code>orderId</code>, <code>statusHistory</code>, and available proof.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const INTERVAL_MS = 15000;
+      let timerId = null;
+      let isRefreshing = false;
+
+      const dashboardEl = document.getElementById('riderDashboardSection');
+      const logoutBtn = document.getElementById('riderLogoutBtn');
+      const statusFilter = document.getElementById('riderStatusFilter');
+      const syncStatusEl = document.getElementById('riderSyncStatus');
+
+      function isDashboardVisible() {
+        if (!dashboardEl) return false;
+        const style = window.getComputedStyle(dashboardEl);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      }
+
+      function isUserEditing() {
+        const active = document.activeElement;
+        if (!active) return false;
+        return active.matches('input, select, textarea');
+      }
+
+      async function triggerRiderRefresh(reason) {
+        if (isRefreshing) return;
+        if (document.visibilityState !== 'visible') return;
+        if (!isDashboardVisible()) return;
+        if (reason === 'interval' && isUserEditing()) return;
+
+        if (navigator.onLine === false) {
+          if (syncStatusEl) syncStatusEl.textContent = 'Offline — cached';
+          return;
+        }
+
+        isRefreshing = true;
+        try {
+          if (typeof window.DropPayRiderRefresh === 'function') {
+            await window.DropPayRiderRefresh();
+          } else {
+            document.dispatchEvent(new CustomEvent('droppay:rider-refresh', { detail: { reason } }));
+          }
+          if (syncStatusEl) {
+            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            syncStatusEl.textContent = `Synced ${now}`;
+          }
+        } catch (err) {
+          console.warn('Rider auto-refresh failed:', err);
+          if (syncStatusEl) syncStatusEl.textContent = 'Sync retry pending';
+        } finally {
+          isRefreshing = false;
+        }
+      }
+
+      function startTimer() {
+        stopTimer();
+        timerId = window.setInterval(() => {
+          triggerRiderRefresh('interval');
+        }, INTERVAL_MS);
+      }
+
+      function stopTimer() {
+        if (timerId !== null) {
+          window.clearInterval(timerId);
+          timerId = null;
+        }
+      }
+
+      if (dashboardEl && 'MutationObserver' in window) {
+        const observer = new MutationObserver(() => {
+          if (isDashboardVisible()) {
+            triggerRiderRefresh('dashboard-shown');
+          }
+        });
+        observer.observe(dashboardEl, { attributes: true, attributeFilter: ['style', 'class'] });
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isDashboardVisible()) {
+          triggerRiderRefresh('visibilitychange');
+        }
+      });
+
+      window.addEventListener('focus', () => {
+        if (isDashboardVisible()) {
+          triggerRiderRefresh('focus');
+        }
+      });
+
+      window.addEventListener('online', () => {
+        if (isDashboardVisible()) {
+          triggerRiderRefresh('online');
+        }
+      });
+
+      window.addEventListener('offline', () => {
+        if (syncStatusEl) syncStatusEl.textContent = 'Offline — cached';
+      });
+
+      statusFilter?.addEventListener('change', () => {
+        triggerRiderRefresh('filter-change');
+      });
+
+      logoutBtn?.addEventListener('click', () => {
+        stopTimer();
+        if (syncStatusEl) syncStatusEl.textContent = 'Auto-sync: paused';
+      });
+
+      window.addEventListener('beforeunload', stopTimer);
+
+      window.__riderAutoRefresh = {
+        start: startTimer,
+        stop: stopTimer,
+        now: () => triggerRiderRefresh('manual')
+      };
+
+      startTimer();
+    })();
+  </script>
+
+  <script src="../js/api-auth.js"></script>
+  <script src="../js/rider.js"></script>
+  <script src="../js/rider-rules.js"></script>
+</body>
 </html>

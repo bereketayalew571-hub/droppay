@@ -8,11 +8,7 @@
   const RIDERS_KEY = "droppay_riders";
   const PASSWORD_RESETS_KEY = "droppay_password_resets";
 
-  // Prototype credentials (replace with backend auth in production)
-  const DEMO_ADMIN = {
-    email: "admin@droppay.com",
-    password: "admin123"
-  };
+  const API_BASE_URL = String(window.DROPPAY_API_BASE || "http://localhost:4000").replace(/\/+$/, "");
 
   const DEFAULT_RIDERS = [
     { id: "rider_1", name: "Dawit Delivery", phone: "0911223344", pin: "1234", active: true }
@@ -84,6 +80,84 @@
     const digits = String(raw || "").replace(/\D/g, "");
     if (digits.startsWith("251") && digits.length === 12) return "0" + digits.slice(3);
     return digits;
+  }
+
+  function getAdminToken() {
+    if (typeof getDropPaySessionToken === "function") {
+      return String(getDropPaySessionToken("admin") || "").trim();
+    }
+    return String(localStorage.getItem("droppay_admin_token") || "").trim();
+  }
+
+  function setAdminSession(payload) {
+    const token = String((payload && payload.token) || "").trim();
+    if (token) {
+      if (typeof setDropPaySessionToken === "function") {
+        setDropPaySessionToken("admin", token, true);
+      } else {
+        localStorage.setItem("droppay_admin_token", token);
+      }
+    }
+    sessionStorage.setItem(
+      ADMIN_SESSION_KEY,
+      JSON.stringify({
+        authenticated: true,
+        email: (payload && payload.email) || "",
+        expiresAt: (payload && payload.expiresAt) || "",
+        loggedInAt: new Date().toISOString()
+      })
+    );
+  }
+
+  function clearAdminSession() {
+    if (typeof clearDropPayAuth === "function") {
+      clearDropPayAuth("admin");
+    } else {
+      localStorage.removeItem("droppay_admin_token");
+      sessionStorage.removeItem("droppay_admin_token");
+      localStorage.removeItem("droppay_admin_api_key");
+    }
+    localStorage.removeItem(ADMIN_SESSION_KEY);
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
+  }
+
+  function isAdminLoggedIn() {
+    if (getAdminToken()) return true;
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(ADMIN_SESSION_KEY) || "null");
+      return Boolean(raw && raw.authenticated);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function loginAdminWithBackend(email, password) {
+    const res = await fetch(`${API_BASE_URL}/api/auth/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) {
+      throw new Error(data.error || "Invalid admin credentials.");
+    }
+    setAdminSession(data);
+    return data;
+  }
+
+  async function logoutAdminBackend() {
+    const token = getAdminToken();
+    if (token) {
+      try {
+        await fetch(`${API_BASE_URL}/api/auth/admin/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` }
+        });
+      } catch (_) {
+        // Ignore network errors during logout
+      }
+    }
+    clearAdminSession();
   }
 
   function getRiders() {
@@ -193,10 +267,6 @@
     const req = merchant && merchant.pendingEditRequest;
     if (!req || req.status !== "pending_admin_approval" || !req.changes) return null;
     return req;
-  }
-
-  function isAdminLoggedIn() {
-    return Boolean(readJson(ADMIN_SESSION_KEY, null));
   }
 
   // Ensure Rider Management section exists inside admin dashboard
@@ -416,33 +486,49 @@
     });
   }
 
-  // Admin Sign In
+  // Admin Sign In (Backend session token)
   if (loginForm) {
-    loginForm.addEventListener("submit", (e) => {
+    loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = adminEmail.value.trim().toLowerCase();
       const pass = adminPassword.value;
 
-      if (email !== DEMO_ADMIN.email || pass !== DEMO_ADMIN.password) {
-        loginError.textContent = "Invalid admin credentials.";
+      if (!email || !pass) {
+        loginError.textContent = "Email and password are required.";
         return;
       }
 
+      const submitBtn = loginForm.querySelector("button[type='submit']");
+      if (submitBtn) submitBtn.disabled = true;
       loginError.textContent = "";
-      localStorage.setItem(
-        ADMIN_SESSION_KEY,
-        JSON.stringify({ email, loggedInAt: new Date().toISOString() })
-      );
-      renderApp();
+
+      try {
+        await loginAdminWithBackend(email, pass);
+        adminPassword.value = "";
+        renderApp();
+      } catch (err) {
+        loginError.textContent = err && err.message ? err.message : "Invalid admin credentials.";
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
     });
   }
 
   if (logoutBtn) {
-    logoutBtn.addEventListener("click", () => {
-      localStorage.removeItem(ADMIN_SESSION_KEY);
+    logoutBtn.addEventListener("click", async () => {
+      await logoutAdminBackend();
       renderApp();
     });
   }
+
+  window.addEventListener("droppay:unauthorized", (e) => {
+    const detail = e && e.detail;
+    if (detail && detail.role === "admin") {
+      clearAdminSession();
+      if (loginError) loginError.textContent = "Session expired. Please sign in again.";
+      renderApp();
+    }
+  });
 
   // Tabs
   document.querySelectorAll(".admin-tab").forEach((btn) => {
@@ -996,6 +1082,7 @@
     if (!isTyping) renderDashboard();
   }, 4000);
 })();
+
 // Connect Admin order rows/cards to Dispute & Proof Review panel
 (function wireAdminDisputePanel() {
   if (typeof window.renderDisputePreview !== "function") return;
@@ -1022,10 +1109,8 @@
     const target = e.target;
     if (!target) return;
 
-    // Ignore clicks inside the dispute panel itself (buttons/select/input)
     if (target.closest("#adminDisputePanel")) return;
 
-    // Try finding an order ID from data-* attribute or visible text like DP-1365
     const row = target.closest("[data-order-id], tr, .order-card, .info-card");
     const attrId = row?.getAttribute("data-order-id") || target.getAttribute("data-order-id");
     const textMatch = (row?.textContent || target.textContent || "").match(/\bDP-\d+\b/i);

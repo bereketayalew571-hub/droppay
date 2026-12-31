@@ -1367,15 +1367,16 @@
     start();
   }
 })();
+
 async function syncMerchantHandoverToBackend(orderId, payload = {}) {
-  const DROPPAY_API_BASE = "http://localhost:4000";
+  const apiBase = window.DROPPAY_API_BASE || "http://localhost:4000";
   try {
-    const res = await fetch(
-      `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/handover`,
+    const res = await apiFetch(
+      `${apiBase}/api/orders/${encodeURIComponent(orderId)}/handover`,
       {
+        role: "merchant",
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: payload
       }
     );
     const data = await res.json();

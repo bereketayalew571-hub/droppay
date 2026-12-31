@@ -38,7 +38,7 @@
       <form id="loginForm" class="order-form" novalidate>
         <div class="field">
           <label for="loginEmail">Email</label>
-          <input type="email" id="loginEmail" placeholder="addis@droppay.com" required />
+          <input type="email" id="loginEmail" placeholder="Enter your registered email" required />
         </div>
 
         <div class="field">
@@ -136,12 +136,6 @@
         <span id="registerMessage" class="field-error"></span>
         <button type="submit" class="btn-primary">Submit for Admin Approval</button>
       </form>
-
-      <div class="demo-creds">
-        <strong>Demo Merchant Accounts:</strong><br />
-        1) <code>addis@droppay.com</code> / <code>password123</code><br />
-        2) <code>shoes@droppay.com</code> / <code>password123</code>
-      </div>
     </section>
 
     <!-- Dashboard View -->
@@ -434,18 +428,19 @@
           </form>
         </div>
       </div>
-      <!-- Compact Merchant Rules Card (place below Add New Product box in merchant.html) -->
-<div class="info-card" id="merchantRulesCard" style="margin-top:14px; padding:12px 14px; border-radius:10px;">
-  <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div>
-      <strong style="font-size:0.95rem;">Merchant Rules</strong>
-      <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
-        Wrong items or bulk mistakes cover return/swap costs. Admin reviews disputes with proof.
-      </p>
-    </div>
-    <button type="button" id="openMerchantRulesBtn" class="btn-copy">Rules</button>
-  </div>
-</div>
+
+      <!-- Compact Merchant Rules Card -->
+      <div class="info-card" id="merchantRulesCard" style="margin-top:14px; padding:12px 14px; border-radius:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div>
+            <strong style="font-size:0.95rem;">Merchant Rules</strong>
+            <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
+              Wrong items or bulk mistakes cover return/swap costs. Admin reviews disputes with proof.
+            </p>
+          </div>
+          <button type="button" id="openMerchantRulesBtn" class="btn-copy">Rules</button>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -455,23 +450,25 @@
     </div>
   </footer>
 
-<!-- Modal (place after </footer>, before </body>) -->
-<div id="merchantRulesModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;">
-  <div class="order-box" style="max-width:460px; width:100%; margin:0; position:relative;">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-      <h2 style="margin:0; font-size:1.15rem;">Merchant Rules</h2>
-      <button type="button" id="closeMerchantRulesBtn" class="btn-copy">Close</button>
+  <!-- Modal -->
+  <div id="merchantRulesModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+    <div class="order-box" style="max-width:460px; width:100%; margin:0; position:relative;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <h2 style="margin:0; font-size:1.15rem;">Merchant Rules</h2>
+        <button type="button" id="closeMerchantRulesBtn" class="btn-copy">Close</button>
+      </div>
+      <ul style="margin:12px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.92rem;">
+        <li><strong>Wrong item or bulk error:</strong> If you send the wrong color, size, or bulk/batch order, return and reship costs are on the merchant.</li>
+        <li><strong>Pre-dispatch check:</strong> Match photos, color swatches, and quantities to the order ID before rider pickup.</li>
+        <li><strong>No self-penalties:</strong> Do not deduct or charge riders/buyers directly; disputes stay in Admin review.</li>
+        <li><strong>Proof &amp; settlement:</strong> Final payout/swap calls use <code>orderId</code>, <code>statusHistory</code>, and uploaded photos.</li>
+      </ul>
     </div>
-    <ul style="margin:12px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.92rem;">
-      <li><strong>Wrong item or bulk error:</strong> If you send the wrong color, size, or bulk/batch order, return and reship costs are on the merchant.</li>
-      <li><strong>Pre-dispatch check:</strong> Match photos, color swatches, and quantities to the order ID before rider pickup.</li>
-      <li><strong>No self-penalties:</strong> Do not deduct or charge riders/buyers directly; disputes stay in Admin review.</li>
-      <li><strong>Proof &amp; settlement:</strong> Final payout/swap calls use <code>orderId</code>, <code>statusHistory</code>, and uploaded photos.</li>
-    </ul>
   </div>
-</div>
+
   <script src="../js/data.js"></script>
   <script src="../js/merchant.js"></script>
   <script src="../js/merchant-rules.js"></script>
+  <script src="../js/api-auth.js"></script>
 </body>
 </html>

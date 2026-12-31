@@ -2,8 +2,6 @@
   const PRODUCTS_KEY = "droppay_products";
   const MERCHANTS_KEY = "droppay_merchants";
   const CONFIG_KEY = "droppay_config";
-  const ORDERS_KEY = "droppay_orders";
-  const LAST_ORDER_KEY = "droppay_last_order";
 
   const COLOR_HEX_MAP = {
     black: "#111827",
@@ -122,6 +120,7 @@
 
   let activeImageIndex = 0;
   let selectedColor = colors[0] || "";
+  let isSubmittingOrder = false;
 
   const imgEl = document.getElementById("productImage");
   const thumbsEl = document.getElementById("productGalleryThumbs");
@@ -439,52 +438,83 @@
 
   if (form) {
     form.setAttribute("novalidate", "true");
-    form.addEventListener("submit", (e) => {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (isOutOfStock) return;
+      if (isOutOfStock || isSubmittingOrder) return;
+      if (formErrorEl) formErrorEl.textContent = "";
 
       const check = validateForm();
       if (!check.valid) return;
 
-      const subtotal = unitPrice * check.qty;
-      const totalPrice = subtotal + config.deliveryFee;
-      const orderId = "DP-" + Math.floor(1000 + Math.random() * 9000);
-      const chosenImage = getActiveImageSrc();
+      isSubmittingOrder = true;
+      const prevBtnText = submitBtn ? submitBtn.textContent : "";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Placing Order...";
+      }
 
-      const order = {
-        orderId,
-        createdAt: new Date().toISOString(),
-        productId: product.id,
-        merchantId: product.merchantId || null,
-        productName: product.name,
-        brand: product.brand,
-        category: product.category,
-        image: chosenImage,
-        productImage: chosenImage,
-        size: sizeSelect ? sizeSelect.value : "M",
-        color: selectedColor || "",
-        selectedColor: selectedColor || "",
-        quantity: check.qty,
-        unitPrice,
-        deliveryFee: config.deliveryFee,
-        totalPrice,
-        currency: config.currency,
-        customerName: check.nameVal,
-        customerPhone: check.phoneVal,
-        customerAddress: check.addrVal,
-        status: "Pending Confirmation",
-        statusForMerchant: "Sent to Merchant",
-        statusForAdmin: "Sent to Admin",
-        payoutStatus: "unpaid"
-      };
+      try {
+        const subtotal = unitPrice * check.qty;
+        const totalPrice = subtotal + config.deliveryFee;
+        const orderId = "DP-" + Math.floor(1000 + Math.random() * 9000);
+        const clientOrderId = "ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+        const chosenImage = getActiveImageSrc();
 
-      const existing = readJson(ORDERS_KEY, []);
-      const list = Array.isArray(existing) ? existing : [];
-      list.unshift(order);
-      localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
-      localStorage.setItem(LAST_ORDER_KEY, JSON.stringify(order));
+        const draftOrder = {
+          orderId,
+          clientOrderId,
+          createdAt: new Date().toISOString(),
+          productId: product.id,
+          merchantId: product.merchantId || null,
+          productName: product.name,
+          brand: product.brand,
+          category: product.category,
+          image: chosenImage,
+          productImage: chosenImage,
+          size: sizeSelect ? sizeSelect.value : "M",
+          color: selectedColor || "",
+          selectedColor: selectedColor || "",
+          quantity: check.qty,
+          unitPrice,
+          deliveryFee: config.deliveryFee,
+          totalPrice,
+          currency: config.currency,
+          customerName: check.nameVal,
+          customerPhone: check.phoneVal,
+          customerAddress: check.addrVal,
+          status: "Pending Confirmation",
+          statusForMerchant: "Sent to Merchant",
+          statusForAdmin: "Sent to Admin",
+          payoutStatus: "unpaid"
+        };
 
-      window.location.href = `order.html?id=${encodeURIComponent(orderId)}`;
+        let finalOrderId = orderId;
+
+        if (typeof window.DropPaySubmitOrder === "function") {
+          const subRes = await window.DropPaySubmitOrder(draftOrder, submitBtn);
+          if (!subRes || (!subRes.ok && !subRes.queued)) {
+            if (formErrorEl) {
+              formErrorEl.textContent = (subRes && subRes.error) || "Could not submit order.";
+            }
+            return;
+          }
+          finalOrderId = (subRes.order && subRes.order.orderId) || orderId;
+        } else {
+          const existing = readJson("droppay_orders", []);
+          const list = Array.isArray(existing) ? existing : [];
+          list.unshift(draftOrder);
+          localStorage.setItem("droppay_orders", JSON.stringify(list));
+          localStorage.setItem("droppay_last_order", JSON.stringify(draftOrder));
+        }
+
+        window.location.href = `order.html?id=${encodeURIComponent(finalOrderId)}`;
+      } finally {
+        isSubmittingOrder = false;
+        if (submitBtn && !isOutOfStock) {
+          submitBtn.disabled = false;
+          if (prevBtnText) submitBtn.textContent = prevBtnText;
+        }
+      }
     });
   }
 })();

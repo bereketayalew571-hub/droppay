@@ -1,18 +1,67 @@
 const DROPPAY_API_BASE = window.DROPPAY_API_BASE || "http://localhost:4000";
 
-async function syncRiderStatusToBackend(orderId, payload) {
+async function syncRiderStatusToBackend(orderId, payload, options = {}) {
+  const clientActionId =
+    options.clientActionId ||
+    "act_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+
+  const requestBody = {
+    ...payload,
+    clientActionId
+  };
+
   try {
-    const res = await fetch(
+    const res = await apiFetch(
       `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/rider-status`,
       {
+        role: "rider",
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        headers: {
+          "X-Client-Action-Id": clientActionId
+        },
+        body: requestBody
       }
     );
-    const data = await res.json();
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = null;
+    }
+
+    const shouldQueue =
+      !res.ok && (res.status === 408 || res.status === 429 || res.status >= 500);
+
+    if (shouldQueue && window.DropPaySyncQueue?.enqueue) {
+      window.DropPaySyncQueue.enqueue({
+        url: `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/rider-status`,
+        method: "POST",
+        headers: {
+          role: "rider",
+          "X-Client-Action-Id": clientActionId
+        },
+        body: requestBody,
+        clientActionId
+      });
+      return { ok: false, queued: true, status: res.status, data };
+    }
+
     return { ok: res.ok, status: res.status, data };
   } catch (err) {
+    if (window.DropPaySyncQueue?.enqueue) {
+      window.DropPaySyncQueue.enqueue({
+        url: `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/rider-status`,
+        method: "POST",
+        headers: {
+          role: "rider",
+          "X-Client-Action-Id": clientActionId
+        },
+        body: requestBody,
+        clientActionId
+      });
+      return { ok: false, offline: true, queued: true, error: err };
+    }
     return { ok: false, offline: true, error: err };
   }
 }
@@ -83,6 +132,9 @@ async function syncRiderStatusToBackend(orderId, payload) {
     delivered: 5
   };
 
+  let isPollingBackend = false;
+  const inFlightActionKeys = new Set();
+
   function readJson(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
@@ -101,6 +153,63 @@ async function syncRiderStatusToBackend(orderId, payload) {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function ensureSyncBanner() {
+    if (!dashboardSection) return null;
+    let banner = document.getElementById("riderSyncBanner");
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "riderSyncBanner";
+      banner.style.cssText =
+        "display:none; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; margin-bottom:14px; border-radius:8px; border:1px solid #f59e0b; background:#fffbeb; color:#92400e; font-size:0.9rem;";
+      banner.innerHTML = `
+        <span id="riderSyncBannerText"></span>
+        <button type="button" id="riderRetrySyncBtn" class="btn-copy">Retry Now</button>
+      `;
+      dashboardSection.insertBefore(banner, dashboardSection.firstChild);
+
+      const retryBtn = banner.querySelector("#riderRetrySyncBtn");
+      retryBtn?.addEventListener("click", async () => {
+        retryBtn.disabled = true;
+        retryBtn.textContent = "Retrying...";
+        try {
+          if (window.DropPaySyncQueue?.flush) {
+            await window.DropPaySyncQueue.flush();
+          }
+          await refreshRiderOrdersFromBackend();
+        } finally {
+          retryBtn.disabled = false;
+          retryBtn.textContent = "Retry Now";
+          updateSyncBanner();
+        }
+      });
+    }
+    return banner;
+  }
+
+  function updateSyncBanner() {
+    const banner = ensureSyncBanner();
+    if (!banner) return;
+    const textEl = banner.querySelector("#riderSyncBannerText");
+    const pending = window.DropPaySyncQueue?.getPendingCount
+      ? window.DropPaySyncQueue.getPendingCount()
+      : 0;
+    const isOffline = navigator.onLine === false;
+
+    if (!isOffline && pending === 0) {
+      banner.style.display = "none";
+      return;
+    }
+
+    banner.style.display = "flex";
+    if (isOffline && pending > 0) {
+      textEl.textContent = `Offline — ${pending} update(s) queued and will auto-retry when connected.`;
+    } else if (isOffline) {
+      textEl.textContent = "Weak / no connection — showing cached orders.";
+    } else {
+      textEl.textContent = `Pending sync: ${pending} update(s) retrying automatically...`;
+    }
   }
 
   function resolveColorHex(colorName) {
@@ -233,6 +342,64 @@ async function syncRiderStatusToBackend(orderId, payload) {
     });
   }
 
+  async function fetchOrdersFromBackend() {
+    if (typeof apiFetch !== "function") return null;
+    const endpoints = [
+      `${DROPPAY_API_BASE}/api/orders`,
+      `${DROPPAY_API_BASE}/api/rider/orders`
+    ];
+
+    for (const url of endpoints) {
+      try {
+        const res = await apiFetch(url, { role: "rider", method: "GET" });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.orders)
+            ? data.orders
+            : null;
+        if (list) return list;
+      } catch (_) {
+        // Fallback to next endpoint or localStorage
+      }
+    }
+    return null;
+  }
+
+  async function refreshRiderOrdersFromBackend() {
+    const rider = getSession();
+    if (!rider || isPollingBackend) return;
+
+    const active = document.activeElement;
+    if (active && active.matches("input, select, textarea")) return;
+
+    isPollingBackend = true;
+    try {
+      const remoteOrders = await fetchOrdersFromBackend();
+      if (!Array.isArray(remoteOrders) || !remoteOrders.length) {
+        renderDashboard(rider);
+        return;
+      }
+
+      const localOrders = getOrders();
+      const byId = new Map(localOrders.map((o) => [o.orderId, o]));
+
+      remoteOrders.forEach((remote) => {
+        if (!remote || !remote.orderId) return;
+        const prev = byId.get(remote.orderId) || {};
+        byId.set(remote.orderId, { ...prev, ...remote });
+      });
+
+      const merged = Array.from(byId.values());
+      saveOrders(merged);
+      renderDashboard(rider);
+    } finally {
+      isPollingBackend = false;
+      updateSyncBanner();
+    }
+  }
+
   if (togglePinBtn && pinInput) {
     togglePinBtn.addEventListener("click", () => {
       const hidden = pinInput.type === "password";
@@ -258,11 +425,13 @@ async function syncRiderStatusToBackend(orderId, payload) {
       if (loginError) loginError.textContent = "";
       localStorage.setItem(SESSION_KEY, JSON.stringify(match));
       renderApp();
+      refreshRiderOrdersFromBackend();
     });
   }
 
   if (logoutBtn) {
     logoutBtn.addEventListener("click", () => {
+      window.__riderAutoRefresh?.stop?.();
       localStorage.removeItem(SESSION_KEY);
       renderApp();
     });
@@ -309,15 +478,27 @@ async function syncRiderStatusToBackend(orderId, payload) {
 
     if (!syncMeta) return;
 
+    let anyQueued = false;
+
     for (const order of snapshots) {
-      const res = await syncRiderStatusToBackend(order.orderId, {
-        status: syncMeta.status ?? order.status,
-        deliveryStatus: syncMeta.deliveryStatus ?? order.deliveryStatus,
-        note: syncMeta.note ?? order.deliveryNote ?? "",
-        proofImage: syncMeta.proofImage !== undefined ? syncMeta.proofImage : order.proofImage,
-        riderName: rider ? rider.name : "Rider",
-        orderSnapshot: order
-      });
+      const actionKey = `${order.orderId}:${syncMeta.deliveryStatus || syncMeta.status || "update"}`;
+      const clientActionId =
+        "act_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+
+      const res = await syncRiderStatusToBackend(
+        order.orderId,
+        {
+          status: syncMeta.status ?? order.status,
+          deliveryStatus: syncMeta.deliveryStatus ?? order.deliveryStatus,
+          note: syncMeta.note ?? order.deliveryNote ?? "",
+          proofImage: syncMeta.proofImage !== undefined ? syncMeta.proofImage : order.proofImage,
+          riderName: rider ? rider.name : "Rider",
+          orderSnapshot: order
+        },
+        { clientActionId, actionKey }
+      );
+
+      if (res.queued) anyQueued = true;
 
       if (res.ok && res.data && res.data.order) {
         const latestOrders = getOrders();
@@ -331,6 +512,20 @@ async function syncRiderStatusToBackend(orderId, payload) {
 
     const currentRider = getSession();
     if (currentRider) renderDashboard(currentRider);
+    updateSyncBanner();
+
+    if (anyQueued) {
+      console.info("Rider action queued for auto-retry.");
+    }
+  }
+
+  function setGroupButtonsBusy(containerEl, idsAttr, busy) {
+    if (!containerEl || !idsAttr) return;
+    containerEl
+      .querySelectorAll(`.btn-rider-action[data-ids="${CSS.escape(idsAttr)}"]`)
+      .forEach((b) => {
+        b.disabled = busy;
+      });
   }
 
   if (container) {
@@ -379,82 +574,114 @@ async function syncRiderStatusToBackend(orderId, payload) {
 
       const removeProofBtn = e.target.closest(".btn-remove-proof");
       if (removeProofBtn) {
-        const ids = (removeProofBtn.getAttribute("data-ids") || "").split(",").filter(Boolean);
+        const idsAttr = removeProofBtn.getAttribute("data-ids") || "";
+        const ids = idsAttr.split(",").filter(Boolean);
         if (!ids.length) return;
-        await updateOrderGroup(
-          ids,
-          { proofImage: "", proofUploadedAt: null },
-          { proofImage: "", note: "Payment proof removed" }
-        );
+        removeProofBtn.disabled = true;
+        try {
+          await updateOrderGroup(
+            ids,
+            { proofImage: "", proofUploadedAt: null },
+            { proofImage: "", note: "Payment proof removed" }
+          );
+        } finally {
+          removeProofBtn.disabled = false;
+        }
         return;
       }
 
       const btn = e.target.closest(".btn-rider-action");
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       const action = btn.getAttribute("data-action");
-      const ids = (btn.getAttribute("data-ids") || "").split(",").filter(Boolean);
+      const idsAttr = btn.getAttribute("data-ids") || "";
+      const ids = idsAttr.split(",").filter(Boolean);
       if (!ids.length) return;
+
+      const lockKey = `${action}:${idsAttr}`;
+      if (inFlightActionKeys.has(lockKey)) return;
 
       const rider = getSession();
       const now = new Date().toISOString();
 
-      if (action === "pickup") {
-        await updateOrderGroup(
-          ids,
-          (o) => ({
-            status: "Picked Up by Rider",
-            deliveryStatus: "picked_up",
-            pickedUpAt: now,
-            statusHistory: appendHistory(o, rider, "Picked Up by Rider")
-          }),
-          { status: "Picked Up by Rider", deliveryStatus: "picked_up" }
-        );
-      } else if (action === "transit") {
-        await updateOrderGroup(
-          ids,
-          (o) => ({
-            status: "Out for Delivery",
-            deliveryStatus: "out_for_delivery",
-            outForDeliveryAt: now,
-            statusHistory: appendHistory(o, rider, "Out for Delivery")
-          }),
-          { status: "Out for Delivery", deliveryStatus: "out_for_delivery" }
-        );
-      } else if (action === "delivered") {
-        await updateOrderGroup(
-          ids,
-          (o) => ({
-            status: "Delivered",
-            deliveryStatus: "delivered",
-            deliveredAt: now,
-            statusForMerchant: "Delivered",
-            statusForAdmin: "Delivered",
-            statusHistory: appendHistory(o, rider, "Delivered", "COD / payment confirmed")
-          }),
-          {
-            status: "Delivered",
-            deliveryStatus: "delivered",
-            note: "COD / payment confirmed"
-          }
-        );
-      } else if (action === "failed") {
-        const reason = window.prompt("Reason for failed delivery (e.g. phone off, rescheduled):");
-        if (reason === null) return;
-        const cleanReason = reason.trim() || "Customer unreachable";
-        await updateOrderGroup(
-          ids,
-          (o) => ({
-            status: "Delivery Failed",
-            deliveryStatus: "failed",
-            deliveryNote: cleanReason,
-            statusHistory: appendHistory(o, rider, "Delivery Failed", cleanReason)
-          }),
-          {
-            status: "Delivery Failed",
-            deliveryStatus: "failed",
-            note: cleanReason
-          }
-        );
+      let reason = "";
+      if (action === "failed") {
+        const rawReason = window.prompt("Reason for failed delivery (required — e.g. phone off, wrong address):");
+        if (rawReason === null) return;
+        reason = rawReason.trim();
+        if (!reason) {
+          alert("Please enter a reason before marking delivery as failed.");
+          return;
+        }
+      }
+
+      inFlightActionKeys.add(lockKey);
+      setGroupButtonsBusy(container, idsAttr, true);
+      const prevLabel = btn.textContent;
+      btn.textContent = "Saving...";
+
+      try {
+        if (action === "pickup") {
+          await updateOrderGroup(
+            ids,
+            (o) => ({
+              status: "Picked Up by Rider",
+              deliveryStatus: "picked_up",
+              pickedUpAt: now,
+              statusHistory: appendHistory(o, rider, "Picked Up by Rider")
+            }),
+            { status: "Picked Up by Rider", deliveryStatus: "picked_up" }
+          );
+        } else if (action === "transit") {
+          await updateOrderGroup(
+            ids,
+            (o) => ({
+              status: "Out for Delivery",
+              deliveryStatus: "out_for_delivery",
+              outForDeliveryAt: now,
+              statusHistory: appendHistory(o, rider, "Out for Delivery")
+            }),
+            { status: "Out for Delivery", deliveryStatus: "out_for_delivery" }
+          );
+        } else if (action === "delivered") {
+          await updateOrderGroup(
+            ids,
+            (o) => ({
+              status: "Delivered",
+              deliveryStatus: "delivered",
+              deliveredAt: now,
+              statusForMerchant: "Delivered",
+              statusForAdmin: "Delivered",
+              statusHistory: appendHistory(o, rider, "Delivered", "COD / payment confirmed")
+            }),
+            {
+              status: "Delivered",
+              deliveryStatus: "delivered",
+              note: "COD / payment confirmed"
+            }
+          );
+        } else if (action === "failed") {
+          await updateOrderGroup(
+            ids,
+            (o) => ({
+              status: "Delivery Failed",
+              deliveryStatus: "failed",
+              deliveryNote: reason,
+              statusHistory: appendHistory(o, rider, "Delivery Failed", reason)
+            }),
+            {
+              status: "Delivery Failed",
+              deliveryStatus: "failed",
+              note: reason
+            }
+          );
+        }
+      } finally {
+        inFlightActionKeys.delete(lockKey);
+        if (document.body.contains(btn)) {
+          btn.textContent = prevLabel;
+        }
+        if (getSession()) renderDashboard(getSession());
+        updateSyncBanner();
       }
     });
   }
@@ -607,6 +834,7 @@ async function syncRiderStatusToBackend(orderId, payload) {
           <p class="muted-label">No assigned deliveries in this view yet. Ask Admin to assign an order to <strong>${escapeHtml(rider.name)}</strong>.</p>
         </div>
       `;
+      updateSyncBanner();
       return;
     }
 
@@ -631,6 +859,7 @@ async function syncRiderStatusToBackend(orderId, payload) {
     });
 
     container.innerHTML = cards.join("");
+    updateSyncBanner();
   }
 
   function renderApp() {
@@ -639,6 +868,7 @@ async function syncRiderStatusToBackend(orderId, payload) {
       loginSection.style.display = "none";
       dashboardSection.style.display = "block";
       logoutBtn.style.display = "inline-block";
+      ensureSyncBanner();
       renderDashboard(rider);
     } else {
       loginSection.style.display = "block";
@@ -647,5 +877,17 @@ async function syncRiderStatusToBackend(orderId, payload) {
     }
   }
 
+  window.DropPayRiderRefresh = refreshRiderOrdersFromBackend;
+  document.addEventListener("droppay:rider-refresh", refreshRiderOrdersFromBackend);
+  document.addEventListener("droppay:queue-change", () => {
+    updateSyncBanner();
+    if (getSession()) refreshRiderOrdersFromBackend();
+  });
+  window.addEventListener("online", updateSyncBanner);
+  window.addEventListener("offline", updateSyncBanner);
+
   renderApp();
+  if (getSession()) {
+    refreshRiderOrdersFromBackend();
+  }
 })();

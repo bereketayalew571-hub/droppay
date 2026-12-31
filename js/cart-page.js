@@ -18,6 +18,8 @@
   const globalErr = document.getElementById("checkoutGlobalErr");
   const submitBtn = document.getElementById("checkoutSubmitBtn");
 
+  let isSubmittingCheckout = false;
+
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -107,7 +109,7 @@
       return;
     }
 
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn) submitBtn.disabled = !isSubmittingCheckout ? false : true;
 
     const subtotal = items.reduce(
       (sum, it) => sum + Math.max(0, Number(it.unitPrice || 0)) * Math.max(1, Number(it.quantity || 1)),
@@ -148,6 +150,7 @@
 
   if (itemsWrap) {
     itemsWrap.addEventListener("click", (e) => {
+      if (isSubmittingCheckout) return;
       const cartApi = window.DropPayCart;
       if (!cartApi) return;
 
@@ -187,8 +190,9 @@
   });
 
   if (form) {
-    form.addEventListener("submit", (e) => {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (isSubmittingCheckout) return;
       if (globalErr) globalErr.textContent = "";
 
       const check = validateCheckout();
@@ -197,22 +201,60 @@
       const cartApi = window.DropPayCart;
       if (!cartApi) return;
 
-      const result = cartApi.checkoutCart({
-        customerName: check.nameVal,
-        customerPhone: check.phoneVal,
-        customerAddress: check.addrVal
-      });
-
-      if (!result.ok) {
-        if (globalErr) globalErr.textContent = result.error || "Checkout failed.";
-        return;
+      isSubmittingCheckout = true;
+      const prevBtnText = submitBtn ? submitBtn.textContent : "";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Placing Order...";
       }
 
-      const firstOrder = result.orders && result.orders[0];
-      if (firstOrder) {
-        window.location.href = `order.html?id=${encodeURIComponent(firstOrder.orderId)}`;
-      } else {
-        window.location.href = "track.html";
+      try {
+        const result = cartApi.checkoutCart({
+          customerName: check.nameVal,
+          customerPhone: check.phoneVal,
+          customerAddress: check.addrVal
+        });
+
+        if (!result.ok) {
+          if (globalErr) globalErr.textContent = result.error || "Checkout failed.";
+          return;
+        }
+
+        const orders = Array.isArray(result.orders) ? result.orders : [];
+        const batchSeed = result.batchId || orders[0]?.orderId || "batch";
+        const syncedOrders = [];
+
+        for (let i = 0; i < orders.length; i += 1) {
+          const item = orders[i];
+          const clientOrderId = item.clientOrderId || `${batchSeed}_item_${i + 1}`;
+          const draft = { ...item, clientOrderId };
+
+          if (typeof window.DropPaySubmitOrder === "function") {
+            const subRes = await window.DropPaySubmitOrder(draft);
+            if (subRes && subRes.ok && subRes.order) {
+              syncedOrders.push(subRes.order);
+              continue;
+            }
+            if (subRes && !subRes.ok && !subRes.queued && subRes.status && subRes.status < 500 && subRes.status !== 408 && subRes.status !== 429) {
+              if (globalErr) globalErr.textContent = subRes.error || "Order rejected by server.";
+              return;
+            }
+          }
+          syncedOrders.push({ ...draft, pendingSync: true });
+        }
+
+        const firstOrder = syncedOrders[0] || orders[0];
+        if (firstOrder) {
+          window.location.href = `order.html?id=${encodeURIComponent(firstOrder.orderId)}`;
+        } else {
+          window.location.href = "track.html";
+        }
+      } finally {
+        isSubmittingCheckout = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          if (prevBtnText) submitBtn.textContent = prevBtnText;
+        }
       }
     });
   }
