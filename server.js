@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const db = require("./db");
@@ -924,6 +925,13 @@ app.post(
     res.json({ ok: true, order: result.order });
   }
 );
+
+// --- Static Frontend Files (index.html, pages/, css/, js/) ---
+app.use(express.static(__dirname));
+
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
 
 // Central error handler (JSON parse, CORS & unexpected errors)
 app.use((err, req, res, next) => {
