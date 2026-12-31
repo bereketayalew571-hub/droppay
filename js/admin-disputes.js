@@ -1,4 +1,9 @@
-const DROPPAY_API_BASE = window.DROPPAY_API_BASE || "http://localhost:4000";
+const DROPPAY_API_BASE =
+  window.DROPPAY_API_BASE ||
+  (window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1"
+    ? "http://localhost:4000"
+    : "");
 
 async function syncDisputeToBackend(orderId, payload) {
   try {

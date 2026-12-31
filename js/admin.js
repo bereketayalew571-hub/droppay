@@ -8,7 +8,13 @@
   const RIDERS_KEY = "droppay_riders";
   const PASSWORD_RESETS_KEY = "droppay_password_resets";
 
-  const API_BASE_URL = String(window.DROPPAY_API_BASE || "http://localhost:4000").replace(/\/+$/, "");
+  const isLocal =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1";
+
+const API_BASE_URL = String(
+  window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+).replace(/\/+$/, "");
 
   const DEFAULT_RIDERS = [
     { id: "rider_1", name: "Dawit Delivery", phone: "0911223344", pin: "1234", active: true }

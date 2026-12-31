@@ -1,6 +1,11 @@
 (function () {
   const ORDERS_KEY = "droppay_orders";
-  const API_BASE = window.DROPPAY_API_BASE || "http://localhost:4000";
+  const API_BASE =
+  window.DROPPAY_API_BASE ||
+  (window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1"
+    ? "http://localhost:4000"
+    : "");
   const FETCH_TIMEOUT_MS = 8000;
 
   const form = document.getElementById("trackForm");

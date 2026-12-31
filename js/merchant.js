@@ -1,5 +1,10 @@
 (function () {
-  const DROPPAY_API_BASE = window.DROPPAY_API_BASE || "http://localhost:4000";
+  const DROPPAY_API_BASE =
+  window.DROPPAY_API_BASE ||
+  (window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1"
+    ? "http://localhost:4000"
+    : "");
   const SESSION_KEY = "droppay_merchant_session";
   const MERCHANTS_KEY = "droppay_merchants";
   const PRODUCTS_KEY = "droppay_products";
