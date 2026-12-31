@@ -16,9 +16,7 @@ const API_BASE_URL = String(
   window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
 ).replace(/\/+$/, "");
 
-  const DEFAULT_RIDERS = [
-    { id: "rider_1", name: "Dawit Delivery", phone: "0911223344", pin: "1234", active: true }
-  ];
+  const DEFAULT_RIDERS = [];
 
   const loginSection = document.getElementById("adminLoginSection");
   const dashboardSection = document.getElementById("adminDashboardSection");
