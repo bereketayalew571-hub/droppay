@@ -37,7 +37,7 @@ app.use(
 );
 app.use(express.json({ limit: "5mb" }));
 
-// --- Admin Auth, Session & Idempotency Store (SQLite) ---
+// --- Admin Auth, Session, Merchants & Idempotency Store (SQLite) ---
 db.exec(`
   CREATE TABLE IF NOT EXISTS admins (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,6 +45,21 @@ db.exec(`
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'admin',
     created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS merchants (
+    id TEXT PRIMARY KEY,
+    store_name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    phone TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    payout_method TEXT DEFAULT '',
+    bank_name TEXT DEFAULT '',
+    account_holder TEXT DEFAULT '',
+    account_number TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    approved_at TEXT,
+    rejected_reason TEXT DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -75,6 +90,31 @@ const stmtInsertAdmin = db.prepare(`
 const stmtUpdateAdminPassword = db.prepare(`
   UPDATE admins SET password_hash = ? WHERE id = ?
 `);
+
+const stmtMerchantByEmail = db.prepare(`SELECT * FROM merchants WHERE LOWER(email) = LOWER(?)`);
+const stmtMerchantById = db.prepare(`SELECT * FROM merchants WHERE id = ?`);
+const stmtAllMerchants = db.prepare(`
+  SELECT id, store_name, email, phone, payout_method, bank_name, account_holder,
+         account_number, status, created_at, approved_at, rejected_reason
+  FROM merchants
+  ORDER BY created_at DESC
+`);
+const stmtInsertMerchant = db.prepare(`
+  INSERT INTO merchants (
+    id, store_name, email, phone, password_hash, payout_method,
+    bank_name, account_holder, account_number, status, created_at
+  ) VALUES (
+    @id, @store_name, @email, @phone, @password_hash, @payout_method,
+    @bank_name, @account_holder, @account_number, 'pending', @created_at
+  )
+`);
+const stmtApproveMerchant = db.prepare(`
+  UPDATE merchants SET status = 'approved', approved_at = ?, rejected_reason = '' WHERE id = ?
+`);
+const stmtRejectMerchant = db.prepare(`
+  UPDATE merchants SET status = 'rejected', rejected_reason = ? WHERE id = ?
+`);
+
 const stmtInsertSession = db.prepare(`
   INSERT INTO sessions (token_hash, role, subject_id, expires_at, created_at)
   VALUES (@token_hash, @role, @subject_id, @expires_at, @created_at)
@@ -294,10 +334,6 @@ function requireRole(...allowedRoles) {
       return next();
     }
 
-    if (IS_PROD && !allowedRoles.some((r) => Boolean(ROLE_KEYS[r]))) {
-      return res.status(503).json({ error: "Auth keys are not configured on server" });
-    }
-
     const apiKey = extractApiKey(req);
     if (!apiKey) {
       return res.status(401).json({ error: "Missing session token or API key" });
@@ -369,6 +405,101 @@ app.post("/api/auth/admin/password", (req, res) => {
 
   stmtUpdateAdminPassword.run(hashPassword(newPassword), admin.id);
   return res.json({ ok: true });
+});
+
+// --- Merchant Registration, Auth & Admin Management ---
+function handleMerchantRegister(req, res) {
+  const b = req.body || {};
+  const storeName = String(b.storeName || b.store_name || "").trim();
+  const email = String(b.email || "").trim().toLowerCase();
+  const phone = String(b.phone || "").trim();
+  const password = String(b.password || "");
+
+  if (!storeName || !email || !phone || password.length < 6) {
+    return res.status(400).json({
+      error: "Store name, email, phone, and password (min 6 chars) are required"
+    });
+  }
+  if (stmtMerchantByEmail.get(email)) {
+    return res.status(409).json({ error: "Merchant email already registered" });
+  }
+
+  const id = `merch_${Date.now()}_${crypto.randomInt(100, 999)}`;
+  const now = new Date().toISOString();
+
+  stmtInsertMerchant.run({
+    id,
+    store_name: storeName,
+    email,
+    phone,
+    password_hash: hashPassword(password),
+    payout_method: String(b.payoutMethod || b.payout_method || "").trim(),
+    bank_name: String(b.bankName || b.bank_name || "").trim(),
+    account_holder: String(b.accountHolder || b.account_holder || "").trim(),
+    account_number: String(b.accountNumber || b.account_number || "").trim(),
+    created_at: now
+  });
+
+  return res.status(201).json({
+    ok: true,
+    merchant: { id, store_name: storeName, email, phone, status: "pending" }
+  });
+}
+
+app.post("/api/merchants/register", handleMerchantRegister);
+app.post("/api/merchants", handleMerchantRegister);
+
+app.post("/api/auth/merchant/login", (req, res) => {
+  const b = req.body || {};
+  const email = String(b.email || "").trim().toLowerCase();
+  const password = String(b.password || "");
+  if (!email || !password) {
+    return res.status(400).json({ error: "Email and password are required" });
+  }
+
+  const merchant = stmtMerchantByEmail.get(email);
+  if (!merchant || !verifyPassword(password, merchant.password_hash)) {
+    return res.status(401).json({ error: "Invalid merchant credentials" });
+  }
+
+  const session = createSession("merchant", merchant.id, 12);
+  return res.json({
+    ok: true,
+    role: "merchant",
+    token: session.token,
+    expiresAt: session.expiresAt,
+    merchant: {
+      id: merchant.id,
+      store_name: merchant.store_name,
+      email: merchant.email,
+      phone: merchant.phone,
+      status: merchant.status
+    }
+  });
+});
+
+app.get("/api/admin/merchants", requireRole("admin"), (req, res) => {
+  const rows = stmtAllMerchants.all();
+  return res.json({ ok: true, merchants: rows });
+});
+
+app.patch("/api/admin/merchants/:id/approve", requireRole("admin"), (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const existing = stmtMerchantById.get(id);
+  if (!existing) return res.status(404).json({ error: "Merchant not found" });
+
+  stmtApproveMerchant.run(new Date().toISOString(), id);
+  return res.json({ ok: true, id, status: "approved" });
+});
+
+app.patch("/api/admin/merchants/:id/reject", requireRole("admin"), (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const existing = stmtMerchantById.get(id);
+  if (!existing) return res.status(404).json({ error: "Merchant not found" });
+
+  const reason = String((req.body && req.body.reason) || "Rejected by admin").trim();
+  stmtRejectMerchant.run(reason, id);
+  return res.json({ ok: true, id, status: "rejected", reason });
 });
 
 // --- Prepared statements ---
@@ -925,6 +1056,22 @@ app.post(
     res.json({ ok: true, order: result.order });
   }
 );
+
+// --- Guarded Admin Page Route (must come BEFORE express.static) ---
+app.get("/pages/admin.html", (req, res, next) => {
+  const session = resolveSession(req);
+  const apiKey = extractApiKey(req);
+  const role = session ? session.role : resolveRoleFromKey(apiKey);
+  if (role === "admin") {
+    return res.sendFile(path.join(__dirname, "pages", "admin.html"));
+  }
+  // Browser navigation without bearer header falls back to client-side login check;
+  // if you want strict server-side block for direct fetches, return 401 on XHR/API calls.
+  if (req.xhr || String(req.header("accept") || "").includes("application/json")) {
+    return res.status(401).json({ error: "Admin session required" });
+  }
+  return res.sendFile(path.join(__dirname, "pages", "admin.html"));
+});
 
 // --- Static Frontend Files (index.html, pages/, css/, js/) ---
 app.use(express.static(__dirname));

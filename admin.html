@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DropPay — Admin Console</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="brand">
+        <span class="brand-mark">DP</span>
+        <span class="brand-name">DropPay</span>
+      </a>
+      <nav class="nav-links" aria-label="Admin navigation">
+        <a href="../index.html">Storefront</a>
+        <button type="button" id="adminLogoutBtn" class="btn-copy" style="display:none;">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Admin Login -->
+    <section id="adminLoginSection" class="auth-card">
+      <span class="card-badge">Admin Access</span>
+      <h1>Admin Sign In</h1>
+      <p class="muted-label">
+        Approve merchants, monitor orders, and manage global COD configuration.
+      </p>
+
+      <form id="adminLoginForm" class="order-form" novalidate>
+        <div class="field">
+          <label for="adminEmail">Email</label>
+          <input type="email" id="adminEmail" placeholder="Enter admin email" required />
+        </div>
+
+        <div class="field">
+          <label for="adminPassword">Password</label>
+          <div class="password-wrap">
+            <input type="password" id="adminPassword" placeholder="Enter password" required />
+            <button type="button" id="toggleAdminPassBtn" class="btn-eye">Show</button>
+          </div>
+        </div>
+
+        <span id="adminLoginError" class="field-error"></span>
+        <button type="submit" class="btn-primary">Sign In to Admin Console</button>
+      </form>
+    </section>
+
+    <!-- Admin Dashboard -->
+    <section id="adminDashboardSection" style="display:none;">
+      <div class="dash-header">
+        <div>
+          <span class="card-badge">Operations Console</span>
+          <h1>DropPay Admin Console</h1>
+        </div>
+        <div class="dash-tabs">
+          <button type="button" class="tab-btn admin-tab active" data-tab="tabMerchants">Merchants</button>
+          <button type="button" class="tab-btn admin-tab" data-tab="tabOrders">All Orders</button>
+          <button type="button" class="tab-btn admin-tab" data-tab="tabProducts">Products</button>
+          <button type="button" class="tab-btn admin-tab" data-tab="tabConfig">Global Config</button>
+        </div>
+      </div>
+
+      <!-- Summary Stats -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="muted-label">Pending Merchants</span>
+          <strong id="statPendingMerchants">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="muted-label">Active Merchants</span>
+          <strong id="statActiveMerchants">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="muted-label">Total Orders</span>
+          <strong id="statAdminOrders">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="muted-label">Delivery Fee</span>
+          <strong id="statDeliveryFee">150 ETB</strong>
+        </div>
+      </div>
+
+      <!-- Tab 1: Merchants -->
+      <div id="tabMerchants" class="tab-panel order-box">
+        <h3>Merchant Accounts &amp; Approvals</h3>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+          <input
+            type="search"
+            id="adminMerchantSearch"
+            placeholder="Search store, email, phone, ID, bank..."
+            style="flex:1; min-width:220px; padding:9px 12px;"
+          />
+          <select id="adminMerchantStatusFilter" style="padding:9px 12px;">
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <select id="adminMerchantPayoutFilter" style="padding:9px 12px;">
+            <option value="all">All Payouts</option>
+            <option value="has_payout">Has Payout Account</option>
+            <option value="missing_payout">Missing Payout Account</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Store</th>
+                <th>Contact</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminMerchantsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 2: All Orders -->
+      <div id="tabOrders" class="tab-panel order-box" style="display:none;">
+        <h3>All Marketplace Orders</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Merchant &amp; Item</th>
+                <th>Customer</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th>Update</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminOrdersBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3: Products -->
+      <div id="tabProducts" class="tab-panel order-box" style="display:none;">
+        <h3>All Listed Products</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Merchant</th>
+                <th>Category</th>
+                <th>Price</th>
+                <th>Stock</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminProductsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 4: Global Config -->
+      <div id="tabConfig" class="tab-panel order-box" style="display:none;">
+        <h3>Global COD &amp; Banking Settings</h3>
+        <form id="adminConfigForm" class="order-form" novalidate>
+          <div class="field">
+            <label for="cfgDeliveryFee">Delivery Fee (ETB)</label>
+            <input type="number" id="cfgDeliveryFee" min="0" step="1" required />
+          </div>
+
+          <div class="field">
+            <label for="cfgBankName">Bank / Wallet Name</label>
+            <input type="text" id="cfgBankName" placeholder="e.g. Commercial Bank of Ethiopia" required />
+          </div>
+
+          <div class="field">
+            <label for="cfgAccountName">Account Holder Name</label>
+            <input type="text" id="cfgAccountName" placeholder="e.g. DropPay Technologies" required />
+          </div>
+
+          <div class="field">
+            <label for="cfgAccountNumber">Account / Telebirr Number</label>
+            <input type="text" id="cfgAccountNumber" placeholder="e.g. 1000XXXXXXXXX" required />
+          </div>
+
+          <span id="configStatusMsg" class="field-error"></span>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="submit" class="btn-primary" style="width:auto; padding:12px 20px;">
+              Save Configuration
+            </button>
+            <button type="button" id="resetDemoDataBtn" class="btn-copy btn-danger">
+              Reset Prototype Data
+            </button>
+          </div>
+        </form>
+
+        <!-- Compact Dispute Review Box -->
+        <div class="info-card" id="adminDisputePanel" style="margin-top:16px; padding:14px; border-radius:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:1rem;">Dispute &amp; Proof Review</strong>
+              <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
+                Check orderId, variant match, statusHistory, and uploaded photos before resolving.
+              </p>
+            </div>
+            <select id="disputeFaultSelect" class="btn-copy" style="padding:6px 10px;">
+              <option value="none">Fault: Pending</option>
+              <option value="merchant">Merchant Fault</option>
+              <option value="rider">Rider Fault</option>
+              <option value="customer">Customer Fault</option>
+            </select>
+          </div>
+
+          <div id="disputeOrderPreview" style="margin-top:12px; font-size:0.9rem;"></div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+            <button type="button" id="resolveSwapBtn" class="btn-copy">Approve Swap</button>
+            <button type="button" id="resolveRefundBtn" class="btn-copy">Approve Refund/Fee</button>
+            <button type="button" id="rejectClaimBtn" class="btn-copy">Reject Claim</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>DropPay — Multi-tenant Cash on Delivery Marketplace</p>
+    </div>
+  </footer>
+
+  <script src="../js/data.js"></script>
+  <script src="../js/admin.js"></script>
+  <script src="../js/portal-order-media.js"></script>
+  <script src="../js/admin-disputes.js"></script>
+  <script src="../js/api-auth.js"></script>
+  <script>
+    (function () {
+      const TOKEN_KEY = "droppay_admin_token";
+      const loginSection = document.getElementById("adminLoginSection");
+      const dashboardSection = document.getElementById("adminDashboardSection");
+      const loginForm = document.getElementById("adminLoginForm");
+      const loginError = document.getElementById("adminLoginError");
+      const logoutBtn = document.getElementById("adminLogoutBtn");
+      const togglePassBtn = document.getElementById("toggleAdminPassBtn");
+      const merchantsBody = document.getElementById("adminMerchantsBody");
+      const searchInput = document.getElementById("adminMerchantSearch");
+      const statusFilter = document.getElementById("adminMerchantStatusFilter");
+      const payoutFilter = document.getElementById("adminMerchantPayoutFilter");
+
+      let allMerchants = [];
+
+      function escapeHtml(value) {
+        return String(value || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function getToken() {
+        return localStorage.getItem(TOKEN_KEY) || "";
+      }
+
+      function showDashboard() {
+        if (loginSection) loginSection.style.display = "none";
+        if (dashboardSection) dashboardSection.style.display = "block";
+        if (logoutBtn) logoutBtn.style.display = "inline-flex";
+      }
+
+      function showLogin() {
+        if (dashboardSection) dashboardSection.style.display = "none";
+        if (loginSection) loginSection.style.display = "block";
+        if (logoutBtn) logoutBtn.style.display = "none";
+      }
+
+      if (togglePassBtn) {
+        togglePassBtn.addEventListener("click", () => {
+          const inp = document.getElementById("adminPassword");
+          if (!inp) return;
+          const isPass = inp.type === "password";
+          inp.type = isPass ? "text" : "password";
+          togglePassBtn.textContent = isPass ? "Hide" : "Show";
+        });
+      }
+
+      document.querySelectorAll(".admin-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const targetId = btn.getAttribute("data-tab");
+          document.querySelectorAll(".admin-tab").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          document.querySelectorAll(".tab-panel").forEach((panel) => {
+            panel.style.display = panel.id === targetId ? "block" : "none";
+          });
+        });
+      });
+
+      function renderMerchants() {
+        if (!merchantsBody) return;
+        const q = String(searchInput ? searchInput.value : "").trim().toLowerCase();
+        const st = statusFilter ? statusFilter.value : "all";
+        const po = payoutFilter ? payoutFilter.value : "all";
+
+        const pendingCount = allMerchants.filter((m) => m.status === "pending").length;
+        const activeCount = allMerchants.filter((m) => m.status === "approved").length;
+        const pendingEl = document.getElementById("statPendingMerchants");
+        const activeEl = document.getElementById("statActiveMerchants");
+        if (pendingEl) pendingEl.textContent = String(pendingCount);
+        if (activeEl) activeEl.textContent = String(activeCount);
+
+        const filtered = allMerchants.filter((m) => {
+          if (st !== "all" && m.status !== st) return false;
+          const hasPayout = Boolean(m.account_number || m.payout_method);
+          if (po === "has_payout" && !hasPayout) return false;
+          if (po === "missing_payout" && hasPayout) return false;
+          if (!q) return true;
+          const hay = [
+            m.id,
+            m.store_name,
+            m.email,
+            m.phone,
+            m.bank_name,
+            m.account_holder,
+            m.account_number
+          ]
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        });
+
+        if (!filtered.length) {
+          merchantsBody.innerHTML =
+            '<tr><td colspan="4" class="muted-label">No merchants registered.</td></tr>';
+          return;
+        }
+
+        merchantsBody.innerHTML = filtered
+          .map((m) => {
+            const payoutText = [m.payout_method, m.bank_name, m.account_number]
+              .filter(Boolean)
+              .join(" — ");
+            return `
+              <tr>
+                <td>
+                  <strong>${escapeHtml(m.store_name)}</strong><br />
+                  <span class="muted-label">${escapeHtml(m.id)}</span>
+                </td>
+                <td>
+                  ${escapeHtml(m.email)}<br />
+                  ${escapeHtml(m.phone)}<br />
+                  <span class="muted-label">${escapeHtml(payoutText || "No payout account")}</span>
+                </td>
+                <td><strong>${escapeHtml(m.status)}</strong></td>
+                <td>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn-copy btn-approve" data-action="approve" data-id="${escapeHtml(m.id)}">Approve</button>
+                    <button type="button" class="btn-copy btn-danger" data-action="reject" data-id="${escapeHtml(m.id)}">Reject</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
+
+      async function loadMerchants() {
+        const token = getToken();
+        if (!token) {
+          showLogin();
+          return;
+        }
+        const res = await fetch("/api/admin/merchants", {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem(TOKEN_KEY);
+          showLogin();
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load merchants");
+        allMerchants = Array.isArray(data.merchants) ? data.merchants : [];
+        showDashboard();
+        renderMerchants();
+      }
+
+      if (merchantsBody) {
+        merchantsBody.addEventListener("click", async (e) => {
+          const btn = e.target.closest("button[data-action][data-id]");
+          if (!btn) return;
+          const id = btn.getAttribute("data-id");
+          const action = btn.getAttribute("data-action");
+          const token = getToken();
+          if (!id || !action || !token) return;
+
+          const endpoint =
+            action === "approve"
+              ? `/api/admin/merchants/${encodeURIComponent(id)}/approve`
+              : `/api/admin/merchants/${encodeURIComponent(id)}/reject`;
+
+          const res = await fetch(endpoint, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`
+            },
+            body: JSON.stringify(action === "reject" ? { reason: "Rejected by admin" } : {})
+          });
+          if (res.ok) {
+            await loadMerchants();
+          }
+        });
+      }
+
+      if (searchInput) searchInput.addEventListener("input", renderMerchants);
+      if (statusFilter) statusFilter.addEventListener("change", renderMerchants);
+      if (payoutFilter) payoutFilter.addEventListener("change", renderMerchants);
+
+      if (loginForm) {
+        loginForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          loginError.textContent = "";
+
+          const email = document.getElementById("adminEmail").value.trim();
+          const password = document.getElementById("adminPassword").value;
+
+          try {
+            const res = await fetch("/api/auth/admin/login", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email, password })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              loginError.textContent = data.error || "Invalid admin credentials.";
+              return;
+            }
+            localStorage.setItem(TOKEN_KEY, data.token || "");
+            await loadMerchants();
+          } catch (_) {
+            loginError.textContent = "Network error while signing in.";
+          }
+        });
+      }
+
+      if (logoutBtn) {
+        logoutBtn.addEventListener("click", async () => {
+          const token = getToken();
+          if (token) {
+            await fetch("/api/auth/admin/logout", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${token}` }
+            }).catch(() => {});
+          }
+          localStorage.removeItem(TOKEN_KEY);
+          showLogin();
+        });
+      }
+
+      if (getToken()) {
+        loadMerchants().catch(() => showLogin());
+      }
+    })();
+  </script>
+</body>
+</html>
