@@ -1,7 +1,3 @@
-if (process.env.SEED_DEMO !== "true") {
-  console.log("Demo seeding disabled.");
-  process.exit(0);
-}
 const fs = require("fs");
 const path = require("path");
 const db = require("./db");
