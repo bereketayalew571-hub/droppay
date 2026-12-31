@@ -828,7 +828,7 @@ body {
 /* Mobile Overrides (Desktop 769px+ unchanged) */
 @media (max-width: 768px) {
   .header-inner {
-    padding: 10px 0;
+    padding: 10px 4px;
     flex-wrap: wrap;
     gap: 8px 12px;
   }
@@ -874,6 +874,14 @@ body {
     gap: 10px;
   }
 
+  .collection-grid > .collection-card:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .collection-grid > .collection-card:last-child .card-media {
+    height: 165px;
+  }
+
   .card-media {
     height: 132px;
   }
@@ -912,9 +920,33 @@ body {
   }
 
   .steps-section {
-    margin-top: 24px;
-    grid-template-columns: 1fr;
+    margin-top: 18px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+
+  .steps-section > .step-card:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .step-card {
+    padding: 14px;
+  }
+
+  .step-num {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+
+  .step-card h3 {
+    font-size: 15px;
+  }
+
+  .step-card p {
+    font-size: 13px;
+    line-height: 1.35;
   }
 
   .category-pills,
