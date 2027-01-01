@@ -812,7 +812,26 @@ app.patch("/api/admin/merchants/:id/reject", requireRole("admin"), (req, res) =>
   stmtRejectMerchant.run(reason, id);
   res.json({ ok: true, id, status: "rejected", reason });
 });
+app.post("/api/admin/riders", requireRole("admin"), (req, res) => {
+  const name = String(req.body?.name || "").trim();
+  const phone = cleanPhone(req.body?.phone || "");
+  const pin = String(req.body?.pin || "").trim();
+  const active = req.body?.active === false ? 0 : 1;
 
+  if (!name || !/^(09|07)\d{8}$/.test(phone) || pin.length < 4) {
+    return res.status(400).json({ error: "Invalid rider details." });
+  }
+
+  const id = `rider_${Date.now()}`;
+  const pinHash = typeof hashPassword === "function" ? hashPassword(pin) : pin;
+  const now = new Date().toISOString();
+
+  db.prepare(
+    "INSERT INTO riders (id, name, phone, pin_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(id, name, phone, pinHash, active, now);
+
+  res.status(201).json({ ok: true, id, rider: { id, name, phone, active: Boolean(active) } });
+});
 // --- Rider Auth & Orders ---
 app.post("/api/auth/rider/login", (req, res) => {
   const phone = cleanPhone((req.body && req.body.phone) || "");
