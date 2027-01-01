@@ -28,6 +28,8 @@
     "Cancelled"
   ];
 
+  const unsupportedPaths = new Set();
+
   const state = {
     merchants: [],
     products: [],
@@ -143,7 +145,7 @@
     }
   }
 
-  async function apiRequest(path, options = {}) {
+  async function apiRequest(path, options = {}, timeoutMs = 15000) {
     const token = getAdminToken();
     const headers = {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -151,10 +153,25 @@
     };
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers
-    });
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+        signal: controller ? controller.signal : undefined
+      });
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      const netErr = new Error(
+        err && err.name === "AbortError" ? "Request timed out." : "Network error."
+      );
+      netErr.status = 520;
+      throw netErr;
+    }
+    if (timer) clearTimeout(timer);
 
     if (res.status === 401) {
       window.dispatchEvent(
@@ -174,20 +191,20 @@
     return data;
   }
 
-  async function apiRequestWithFallback(requests) {
-    let lastErr = null;
-    for (const req of requests) {
+  async function safeAdminGet(candidates, cacheKey) {
+    if (cacheKey && unsupportedPaths.has(cacheKey)) return null;
+    for (const path of candidates) {
       try {
-        return await apiRequest(req.path, req.options);
+        return await apiRequest(path, { method: "GET" });
       } catch (err) {
-        lastErr = err;
         if (err && (err.status === 404 || err.status === 405)) {
           continue;
         }
         throw err;
       }
     }
-    throw lastErr || new Error("Request failed (404)");
+    if (cacheKey) unsupportedPaths.add(cacheKey);
+    return null;
   }
 
   function normalizeList(payload, keys) {
@@ -232,35 +249,26 @@
     try {
       const results = await Promise.allSettled([
         apiRequest("/api/admin/merchants"),
-        apiRequestWithFallback([
-          { path: "/api/admin/products" },
-          { path: "/api/products" }
-        ]),
-        apiRequestWithFallback([
-          { path: "/api/admin/orders" },
-          { path: "/api/orders" }
-        ]),
-        apiRequestWithFallback([
-          { path: "/api/admin/config" },
-          { path: "/api/config" }
-        ]),
-        apiRequest("/api/admin/riders"),
-        apiRequest("/api/admin/password-resets")
+        safeAdminGet(["/api/admin/products", "/api/products"], "products"),
+        safeAdminGet(["/api/admin/orders", "/api/orders"], "orders"),
+        safeAdminGet(["/api/admin/config", "/api/config"], "config"),
+        safeAdminGet(["/api/admin/riders"], "riders"),
+        safeAdminGet(["/api/admin/password-resets"], "password-resets")
       ]);
 
       const [mRes, pRes, oRes, cRes, rRes, prRes] = results;
 
-      if (mRes.status === "fulfilled") {
+      if (mRes.status === "fulfilled" && mRes.value) {
         state.merchants = normalizeList(mRes.value, ["merchants", "data", "items"]).map(
           normalizeMerchant
         );
         window.DROPPAY_MERCHANTS = state.merchants;
       }
-      if (pRes.status === "fulfilled") {
+      if (pRes.status === "fulfilled" && pRes.value) {
         state.products = normalizeList(pRes.value, ["products", "data", "items"]);
         window.DROPPAY_PRODUCTS = state.products;
       }
-      if (oRes.status === "fulfilled") {
+      if (oRes.status === "fulfilled" && oRes.value) {
         state.orders = normalizeList(oRes.value, ["orders", "data", "items"]);
         window.DROPPAY_ORDERS = state.orders;
       }
@@ -276,10 +284,10 @@
         };
         window.DROPPAY_CONFIG = state.config;
       }
-      if (rRes.status === "fulfilled") {
+      if (rRes.status === "fulfilled" && rRes.value) {
         state.riders = normalizeList(rRes.value, ["riders", "data", "items"]);
       }
-      if (prRes.status === "fulfilled") {
+      if (prRes.status === "fulfilled" && prRes.value) {
         state.passwordResets = normalizeList(prRes.value, ["requests", "resets", "data", "items"]);
       }
 
@@ -318,27 +326,12 @@
       } catch (_) {}
     }
     clearAdminSession();
+    unsupportedPaths.clear();
     state.merchants = [];
     state.products = [];
     state.orders = [];
     state.riders = [];
     state.passwordResets = [];
-  }
-
-  function getOrderMerchantEarnings(order, productMap, deliveryFeeFallback) {
-    const explicitPrice = Number(order.unitPrice ?? order.productPrice);
-    if (Number.isFinite(explicitPrice) && explicitPrice > 0) {
-      const qty = Number(order.quantity || 1);
-      return explicitPrice * (Number.isFinite(qty) && qty > 0 ? qty : 1);
-    }
-    const prod = productMap.get(order.productId);
-    if (prod && Number.isFinite(Number(prod.price))) {
-      const qty = Number(order.quantity || 1);
-      return Number(prod.price) * (Number.isFinite(qty) && qty > 0 ? qty : 1);
-    }
-    const total = Number(order.totalPrice || 0);
-    const fee = Number(order.deliveryFee ?? deliveryFeeFallback ?? 0);
-    return Math.max(0, total - fee);
   }
 
   function formatPayoutAccount(merchant) {
@@ -562,6 +555,7 @@
       try {
         await loginAdminWithBackend(email, pass);
         adminPassword.value = "";
+        unsupportedPaths.clear();
         await syncFromBackend();
         renderApp();
       } catch (err) {
@@ -616,27 +610,15 @@
       const action = btn.getAttribute("data-action");
       const encId = encodeURIComponent(id);
 
+      btn.disabled = true;
       try {
         if (action === "approve" || action === "activate") {
-          await apiRequestWithFallback([
-            { path: `/api/admin/merchants/${encId}/approve`, options: { method: "PATCH" } },
-            { path: `/api/admin/merchants/${encId}/approve`, options: { method: "POST" } },
-            {
-              path: `/api/admin/merchants/${encId}/status`,
-              options: { method: "PATCH", body: JSON.stringify({ status: "approved" }) }
-            }
-          ]);
+          await apiRequest(`/api/admin/merchants/${encId}/approve`, { method: "PATCH" });
         } else if (action === "suspend") {
-          await apiRequestWithFallback([
-            {
-              path: `/api/admin/merchants/${encId}/reject`,
-              options: { method: "PATCH", body: JSON.stringify({ reason: "Rejected / suspended by admin" }) }
-            },
-            {
-              path: `/api/admin/merchants/${encId}/status`,
-              options: { method: "PATCH", body: JSON.stringify({ status: "rejected" }) }
-            }
-          ]);
+          await apiRequest(`/api/admin/merchants/${encId}/reject`, {
+            method: "PATCH",
+            body: JSON.stringify({ reason: "Rejected / suspended by admin" })
+          });
         } else if (action === "approve_edit" || action === "reject_edit") {
           await apiRequest(`/api/admin/merchants/${encId}/edit-request`, {
             method: "POST",
@@ -647,6 +629,8 @@
         renderDashboard();
       } catch (err) {
         alert(err.message || "Failed to update merchant.");
+      } finally {
+        btn.disabled = false;
       }
     });
   }
@@ -787,10 +771,10 @@
       };
 
       try {
-        await apiRequestWithFallback([
-          { path: "/api/admin/config", options: { method: "PUT", body: JSON.stringify(payload) } },
-          { path: "/api/config", options: { method: "PUT", body: JSON.stringify(payload) } }
-        ]);
+        await apiRequest("/api/admin/config", {
+          method: "PUT",
+          body: JSON.stringify(payload)
+        });
         state.config = { ...state.config, ...payload };
         if (configStatusMsg) {
           configStatusMsg.style.color = "#0f766e";
@@ -858,7 +842,6 @@
     const productMap = new Map(products.map((p) => [p.id, p]));
     const orders = state.orders;
     const config = state.config;
-    const deliveryFeeFallback = Number(config.deliveryFee || 0);
 
     renderRiderManager(riders, orders);
     renderPasswordResets();
@@ -1065,15 +1048,6 @@
   }
 
   renderApp();
-
-  setInterval(async () => {
-    if (!isAdminLoggedIn() || document.visibilityState !== "visible") return;
-    const el = document.activeElement;
-    const isTyping = el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
-    if (isTyping) return;
-    await syncFromBackend();
-    renderDashboard();
-  }, 8000);
 })();
 
 (function wireAdminDisputePanel() {
