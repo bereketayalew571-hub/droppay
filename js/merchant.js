@@ -1187,8 +1187,13 @@
             const orderCode = o.orderId || o.id;
             const status = o.status || "Pending Confirmation";
             const isCompleted = COMPLETED_STATUSES.includes(status);
-            const pillClass = status === "Cancelled" ? "pill-out" : "pill-in";
-            const statusLabel = o.statusForMerchant || status;
+           const isSettled = o.payoutStatus === "settled" || Boolean(o.paidAt);
+const pillClass = isSettled
+  ? "pill-paid"
+  : status === "Cancelled"
+    ? "pill-out"
+    : "pill-in";
+const statusLabel = isSettled ? "Paid" : o.statusForMerchant || status;
             const qty = Math.max(1, Number(o.quantity || 1));
 
             const prodObj = productMap.get(o.productId);
