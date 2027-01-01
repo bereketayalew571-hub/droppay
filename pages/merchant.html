@@ -220,7 +220,6 @@
               </select>
             </div>
 
-            <!-- Optional Colors (applies to whole item or pairs with photos) -->
             <div class="field field-full">
               <label for="prodColors">Colors (Optional, comma separated)</label>
               <input
@@ -230,7 +229,6 @@
               />
             </div>
 
-            <!-- 1 to 6 Optional Product Photos -->
             <div class="field field-full">
               <label for="prodImageFile">Product Photos (1 required, up to 6 optional)</label>
               <input type="file" id="prodImageFile" accept="image/*" multiple />
@@ -240,14 +238,12 @@
                 Tip: Upload 1 photo to save quickly, or select up to 6 angles/color photos.
               </p>
 
-              <!-- Gallery Preview Cards (JS populates up to 6 slots + optional color tag per photo) -->
               <div
                 id="prodGalleryPreview"
                 class="preview-gallery is-hidden"
                 style="display:none; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:10px; margin-top:10px;"
               ></div>
 
-              <!-- Single-photo fallback preview (kept for compatibility) -->
               <div id="prodImagePreviewWrap" class="preview-row is-hidden">
                 <img id="prodImagePreview" src="" alt="Preview" class="table-thumb" />
                 <button type="button" id="clearProdImagesBtn" class="btn-copy">Clear Photos</button>
@@ -470,5 +466,161 @@
   <script src="../js/merchant.js"></script>
   <script src="../js/merchant-rules.js"></script>
   <script src="../js/api-auth.js"></script>
+  <script>
+    (function () {
+      const TOKEN_KEY = "droppay_merchant_token";
+      const USER_KEY = "droppay_merchant_user";
+
+      const loginForm = document.getElementById("loginForm");
+      const registerForm = document.getElementById("registerForm");
+      const loginError = document.getElementById("loginError");
+      const registerMessage = document.getElementById("registerMessage");
+      const logoutBtn = document.getElementById("logoutBtn");
+      const loginSection = document.getElementById("loginSection");
+      const dashboardSection = document.getElementById("dashboardSection");
+      const merchantNameTitle = document.getElementById("merchantNameTitle");
+
+      const toggleLoginPass = document.getElementById("togglePasswordBtn");
+      const toggleRegPass = document.getElementById("toggleRegPasswordBtn");
+      if (toggleLoginPass) {
+        toggleLoginPass.addEventListener("click", () => {
+          const inp = document.getElementById("loginPassword");
+          if (!inp) return;
+          const isPass = inp.type === "password";
+          inp.type = isPass ? "text" : "password";
+          toggleLoginPass.textContent = isPass ? "Hide" : "Show";
+        });
+      }
+      if (toggleRegPass) {
+        toggleRegPass.addEventListener("click", () => {
+          const inp = document.getElementById("regPassword");
+          if (!inp) return;
+          const isPass = inp.type === "password";
+          inp.type = isPass ? "text" : "password";
+          toggleRegPass.textContent = isPass ? "Hide" : "Show";
+        });
+      }
+
+      document.querySelectorAll(".auth-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const mode = btn.getAttribute("data-auth");
+          document.querySelectorAll(".auth-tab").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          if (mode === "register") {
+            loginForm.classList.add("is-hidden");
+            registerForm.classList.remove("is-hidden");
+            document.getElementById("authHeading").textContent = "Create Merchant Account";
+            document.getElementById("authSubtitle").textContent =
+              "Register your store and payout account. Admin approval is required before accessing the dashboard.";
+          } else {
+            registerForm.classList.add("is-hidden");
+            loginForm.classList.remove("is-hidden");
+            document.getElementById("authHeading").textContent = "Merchant Sign In";
+            document.getElementById("authSubtitle").textContent =
+              "Sign in to manage your products and view incoming orders.";
+          }
+        });
+      });
+
+      function showDashboard(merchant) {
+        if (!merchant) return;
+        if (loginSection) loginSection.classList.add("is-hidden");
+        if (dashboardSection) dashboardSection.classList.remove("is-hidden");
+        if (logoutBtn) logoutBtn.classList.remove("is-hidden");
+        if (merchantNameTitle) merchantNameTitle.textContent = merchant.store_name || "Merchant";
+      }
+
+      if (registerForm) {
+        registerForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          registerMessage.textContent = "";
+
+          const payload = {
+            storeName: document.getElementById("regStoreName").value.trim(),
+            email: document.getElementById("regEmail").value.trim(),
+            phone: document.getElementById("regPhone").value.trim(),
+            password: document.getElementById("regPassword").value,
+            payoutMethod: document.getElementById("regPayoutMethod").value,
+            bankName: document.getElementById("regBankName").value.trim(),
+            accountHolder: document.getElementById("regAccountName").value.trim(),
+            accountNumber: document.getElementById("regAccountNumber").value.trim()
+          };
+
+          try {
+            const res = await fetch("/api/merchants/register", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              registerMessage.textContent = data.error || "Registration failed.";
+              return;
+            }
+            registerMessage.style.color = "#0f766e";
+            registerMessage.textContent =
+              "Account & payout details submitted! Status: Pending Admin Approval.";
+            registerForm.reset();
+          } catch (_) {
+            registerMessage.textContent = "Network error while registering.";
+          }
+        });
+      }
+
+      if (loginForm) {
+        loginForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          loginError.textContent = "";
+
+          const email = document.getElementById("loginEmail").value.trim();
+          const password = document.getElementById("loginPassword").value;
+
+          try {
+            const res = await fetch("/api/auth/merchant/login", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email, password })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              loginError.textContent = data.error || "Invalid credentials.";
+              return;
+            }
+            if (data.merchant && data.merchant.status !== "approved") {
+              loginError.textContent =
+                "Your account is pending Admin approval before accessing the dashboard.";
+              return;
+            }
+            localStorage.setItem(TOKEN_KEY, data.token || "");
+            localStorage.setItem(USER_KEY, JSON.stringify(data.merchant || {}));
+            showDashboard(data.merchant);
+          } catch (_) {
+            loginError.textContent = "Network error while signing in.";
+          }
+        });
+      }
+
+      if (logoutBtn) {
+        logoutBtn.addEventListener("click", () => {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(USER_KEY);
+          if (dashboardSection) dashboardSection.classList.add("is-hidden");
+          if (loginSection) loginSection.classList.remove("is-hidden");
+          logoutBtn.classList.add("is-hidden");
+        });
+      }
+
+      const savedUser = localStorage.getItem(USER_KEY);
+      const savedToken = localStorage.getItem(TOKEN_KEY);
+      if (savedUser && savedToken) {
+        try {
+          const parsed = JSON.parse(savedUser);
+          if (parsed && parsed.status === "approved") {
+            showDashboard(parsed);
+          }
+        } catch (_) {}
+      }
+    })();
+  </script>
 </body>
 </html>

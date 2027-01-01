@@ -2,6 +2,14 @@
   const ORDERS_KEY = "droppay_orders";
   const PRODUCTS_KEY = "droppay_products";
 
+  const isLocal =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  const API_BASE_URL = String(
+    window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+  ).replace(/\/+$/, "");
+
   const COLOR_HEX_MAP = {
     black: "#111827",
     ጥቁር: "#111827",
@@ -32,7 +40,10 @@
     ሐምራዊ: "#7c3aed"
   };
 
+  const remoteOrdersMap = new Map();
+  const attemptedFetches = new Set();
   let isSyncing = false;
+  let scheduled = false;
 
   function readJson(key, fallback) {
     try {
@@ -61,8 +72,61 @@
     return "#64748b";
   }
 
+  function getOrdersByIdMap() {
+    const map = new Map();
+    const localOrders = readJson(ORDERS_KEY, []);
+    if (Array.isArray(localOrders)) {
+      localOrders.forEach((o) => {
+        const key = String((o && (o.orderId || o.id)) || "").trim();
+        if (key) map.set(key, o);
+      });
+    }
+    if (Array.isArray(window.DROPPAY_ORDERS)) {
+      window.DROPPAY_ORDERS.forEach((o) => {
+        const key = String((o && (o.orderId || o.id)) || "").trim();
+        if (key) map.set(key, { ...(map.get(key) || {}), ...o });
+      });
+    }
+    for (const [key, o] of remoteOrdersMap.entries()) {
+      map.set(key, { ...(map.get(key) || {}), ...o });
+    }
+    return map;
+  }
+
+  function getProductsMap() {
+    const stored = readJson(PRODUCTS_KEY, null);
+    const list = Array.isArray(window.DROPPAY_PRODUCTS)
+      ? window.DROPPAY_PRODUCTS
+      : Array.isArray(stored)
+        ? stored
+        : [];
+    return new Map(
+      list.filter((p) => p && (p.id || p.productId)).map((p) => [String(p.id || p.productId), p])
+    );
+  }
+
+  async function fetchOrderMedia(orderId) {
+    const id = String(orderId || "").trim();
+    if (!id || attemptedFetches.has(id)) return;
+    attemptedFetches.add(id);
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const order = data && data.order ? data.order : data;
+      if (order && (order.orderId || order.id)) {
+        remoteOrdersMap.set(id, order);
+        scheduleSync();
+      }
+    } catch (_) {
+      // Ignore offline errors
+    }
+  }
+
   function getOrderMedia(order, productMap) {
-    const prod = order && order.productId && productMap ? productMap.get(order.productId) : null;
+    const prodKey = String((order && order.productId) || "");
+    const prod = prodKey && productMap ? productMap.get(prodKey) : null;
     const color = String((order && (order.color || order.selectedColor)) || "").trim();
 
     let image = (order && (order.productImage || order.image)) || "";
@@ -99,9 +163,15 @@
 
   function isRiderNativeDom(el) {
     return Boolean(
-      el.closest("#riderOrdersContainer") ||
-        el.querySelector(".rider-item-thumb")
+      el.closest("#riderOrdersContainer") || el.querySelector(".rider-item-thumb")
     );
+  }
+
+  function extractOrderIdFromEl(el) {
+    const attr = el.getAttribute("data-order-id") || el.querySelector("[data-order-id]")?.getAttribute("data-order-id");
+    if (attr) return String(attr).trim();
+    const match = (el.textContent || "").match(/\bDP-[A-Z0-9-]+\b/i);
+    return match ? match[0].toUpperCase() : "";
   }
 
   function syncPortalOrdersDom() {
@@ -109,17 +179,8 @@
     isSyncing = true;
 
     try {
-      const orders = readJson(ORDERS_KEY, []);
-      if (!Array.isArray(orders) || !orders.length) return;
-
-      const products = readJson(PRODUCTS_KEY, window.DROPPAY_PRODUCTS || []);
-      const productMap = new Map(
-        (Array.isArray(products) ? products : []).map((p) => [p.id, p])
-      );
-
-      const ordersById = new Map(
-        orders.filter((o) => o && o.orderId).map((o) => [String(o.orderId), o])
-      );
+      const ordersById = getOrdersByIdMap();
+      const productMap = getProductsMap();
 
       const rows = document.querySelectorAll(
         "#adminOrdersBody tr, .admin-order-row, tr, .order-card"
@@ -127,17 +188,25 @@
 
       rows.forEach((row) => {
         if (isRiderNativeDom(row)) return;
+        if (row.closest("thead")) return;
 
-        const text = row.textContent || "";
-        let matchedOrder = null;
+        const orderId = extractOrderIdFromEl(row);
+        if (!orderId) return;
 
-        for (const [orderId, order] of ordersById.entries()) {
-          if (text.includes(orderId)) {
-            matchedOrder = order;
-            break;
+        let matchedOrder = ordersById.get(orderId) || null;
+        if (!matchedOrder) {
+          for (const [key, o] of ordersById.entries()) {
+            if (key.toUpperCase() === orderId.toUpperCase()) {
+              matchedOrder = o;
+              break;
+            }
           }
         }
-        if (!matchedOrder) return;
+
+        if (!matchedOrder) {
+          fetchOrderMedia(orderId);
+          return;
+        }
 
         const { color, image } = getOrderMedia(matchedOrder, productMap);
 
@@ -161,13 +230,17 @@
     }
   }
 
+  function scheduleSync() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      syncPortalOrdersDom();
+    });
+  }
+
   const observer = new MutationObserver(() => {
-    if (isSyncing) return;
-    observer.disconnect();
-    syncPortalOrdersDom();
-    if (document.body) {
-      observer.observe(document.body, { childList: true, subtree: true });
-    }
+    if (!isSyncing) scheduleSync();
   });
 
   function start() {
@@ -184,12 +257,13 @@
   }
 
   window.addEventListener("storage", (e) => {
-    if (!e.key || e.key.startsWith("droppay_")) syncPortalOrdersDom();
+    if (!e.key || e.key.startsWith("droppay_")) scheduleSync();
   });
 
   window.DropPayPortalMedia = {
     getOrderMedia,
     buildOrderColorBadgeHtml,
-    syncPortalOrdersDom
+    syncPortalOrdersDom,
+    fetchOrderMedia
   };
 })();

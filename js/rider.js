@@ -1,9 +1,10 @@
-const DROPPAY_API_BASE =
+const DROPPAY_API_BASE = String(
   window.DROPPAY_API_BASE ||
-  (window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1"
-    ? "http://localhost:4000"
-    : "");
+    (window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+      ? "http://localhost:4000"
+      : "")
+).replace(/\/+$/, "");
 
 async function syncRiderStatusToBackend(orderId, payload, options = {}) {
   const clientActionId =
@@ -15,18 +16,27 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
     clientActionId
   };
 
+  const url = `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/rider-status`;
+
   try {
-    const res = await apiFetch(
-      `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/rider-status`,
-      {
-        role: "rider",
-        method: "POST",
-        headers: {
-          "X-Client-Action-Id": clientActionId
-        },
-        body: requestBody
-      }
-    );
+    const res =
+      typeof apiFetch === "function"
+        ? await apiFetch(url, {
+            role: "rider",
+            method: "POST",
+            headers: {
+              "X-Client-Action-Id": clientActionId
+            },
+            body: requestBody
+          })
+        : await fetch(url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Client-Action-Id": clientActionId
+            },
+            body: JSON.stringify(requestBody)
+          });
 
     let data = null;
     try {
@@ -40,7 +50,7 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
 
     if (shouldQueue && window.DropPaySyncQueue?.enqueue) {
       window.DropPaySyncQueue.enqueue({
-        url: `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/rider-status`,
+        url,
         method: "POST",
         headers: {
           role: "rider",
@@ -56,7 +66,7 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
   } catch (err) {
     if (window.DropPaySyncQueue?.enqueue) {
       window.DropPaySyncQueue.enqueue({
-        url: `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/rider-status`,
+        url,
         method: "POST",
         headers: {
           role: "rider",
@@ -149,6 +159,12 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
     } catch (_) {
       return fallback;
     }
+  }
+
+  function writeJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) {}
   }
 
   function escapeHtml(str) {
@@ -259,7 +275,7 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
   function getRiders() {
     const stored = readJson(RIDERS_KEY, null);
     if (Array.isArray(stored) && stored.length) return stored;
-    localStorage.setItem(RIDERS_KEY, JSON.stringify(DEFAULT_RIDERS));
+    writeJson(RIDERS_KEY, DEFAULT_RIDERS);
     return DEFAULT_RIDERS;
   }
 
@@ -269,26 +285,30 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
   }
 
   function saveOrders(list) {
-    localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
+    writeJson(ORDERS_KEY, list);
   }
 
   function getMerchantsMap() {
     const list = readJson(MERCHANTS_KEY, []);
-    return new Map((Array.isArray(list) ? list : []).map((m) => [m.id, m]));
+    return new Map((Array.isArray(list) ? list : []).map((m) => [String(m.id), m]));
   }
 
   function getProductsMap() {
     const stored = readJson(PRODUCTS_KEY, null);
-    const list = Array.isArray(stored) && stored.length
-      ? stored
-      : Array.isArray(window.DROPPAY_PRODUCTS)
-        ? window.DROPPAY_PRODUCTS
-        : [];
-    return new Map(list.map((p) => [p.id, p]));
+    const list =
+      Array.isArray(stored) && stored.length
+        ? stored
+        : Array.isArray(window.DROPPAY_PRODUCTS)
+          ? window.DROPPAY_PRODUCTS
+          : [];
+    return new Map(list.map((p) => [String(p.id), p]));
   }
 
   function getOrderMedia(order, productMap) {
-    const prod = order && order.productId && productMap ? productMap.get(order.productId) : null;
+    const prod =
+      order && order.productId && productMap
+        ? productMap.get(String(order.productId))
+        : null;
     const color = String((order && (order.color || order.selectedColor)) || "").trim();
 
     let image = (order && (order.productImage || order.image)) || "";
@@ -347,18 +367,50 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
     });
   }
 
-  async function fetchOrdersFromBackend() {
-    if (typeof apiFetch !== "function") return null;
+  async function tryBackendRiderLogin(phone, pin) {
     const endpoints = [
-      `${DROPPAY_API_BASE}/api/orders`,
-      `${DROPPAY_API_BASE}/api/rider/orders`
+      `${DROPPAY_API_BASE}/api/auth/rider/login`,
+      `${DROPPAY_API_BASE}/api/rider/login`
+    ];
+    for (const url of endpoints) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone, pin })
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        const rider = (data && (data.rider || data.user)) || data;
+        if (rider && (rider.id || rider.phone)) {
+          if (data && data.token && typeof window.setDropPaySessionToken === "function") {
+            window.setDropPaySessionToken("rider", data.token, true);
+          } else if (data && data.token) {
+            try {
+              localStorage.setItem("droppay_rider_token", data.token);
+            } catch (_) {}
+          }
+          return rider;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function fetchOrdersFromBackend() {
+    const endpoints = [
+      `${DROPPAY_API_BASE}/api/rider/orders`,
+      `${DROPPAY_API_BASE}/api/orders`
     ];
 
     for (const url of endpoints) {
       try {
-        const res = await apiFetch(url, { role: "rider", method: "GET" });
+        const res =
+          typeof apiFetch === "function"
+            ? await apiFetch(url, { role: "rider", method: "GET" })
+            : await fetch(url);
         if (!res.ok) continue;
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
         const list = Array.isArray(data)
           ? data
           : Array.isArray(data?.orders)
@@ -382,21 +434,36 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
     isPollingBackend = true;
     try {
       const remoteOrders = await fetchOrdersFromBackend();
-      if (!Array.isArray(remoteOrders) || !remoteOrders.length) {
+      if (!Array.isArray(remoteOrders)) {
         renderDashboard(rider);
         return;
       }
 
       const localOrders = getOrders();
-      const byId = new Map(localOrders.map((o) => [o.orderId, o]));
+      const localById = new Map(
+        localOrders.map((o) => [String(o.orderId || o.id || ""), o])
+      );
 
+      // Server is authoritative for assigned orders; keep only local pendingSync items
+      const mergedById = new Map();
       remoteOrders.forEach((remote) => {
-        if (!remote || !remote.orderId) return;
-        const prev = byId.get(remote.orderId) || {};
-        byId.set(remote.orderId, { ...prev, ...remote });
+        if (!remote) return;
+        const key = String(remote.orderId || remote.id || "").trim();
+        if (!key) return;
+        const prev = localById.get(key) || {};
+        mergedById.set(key, { ...prev, ...remote, orderId: remote.orderId || key });
       });
 
-      const merged = Array.from(byId.values());
+      localOrders.forEach((local) => {
+        if (!local || !local.pendingSync) return;
+        const key = String(local.orderId || local.id || "").trim();
+        if (key && !mergedById.has(key)) {
+          mergedById.set(key, local);
+        }
+      });
+
+      const merged = Array.from(mergedById.values());
+      window.DROPPAY_ORDERS = merged;
       saveOrders(merged);
       renderDashboard(rider);
     } finally {
@@ -414,13 +481,20 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
   }
 
   if (loginForm) {
-    loginForm.addEventListener("submit", (e) => {
+    loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const phone = cleanPhone(phoneInput.value);
       const pin = pinInput.value.trim();
-      const match = getRiders().find(
-        (r) => cleanPhone(r.phone) === phone && String(r.pin) === pin && r.active !== false
-      );
+
+      let match = await tryBackendRiderLogin(phone, pin);
+      if (!match) {
+        match = getRiders().find(
+          (r) =>
+            cleanPhone(r.phone) === phone &&
+            String(r.pin) === pin &&
+            r.active !== false
+        );
+      }
 
       if (!match) {
         if (loginError) loginError.textContent = "Invalid rider phone or PIN.";
@@ -428,9 +502,9 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
       }
 
       if (loginError) loginError.textContent = "";
-      localStorage.setItem(SESSION_KEY, JSON.stringify(match));
+      writeJson(SESSION_KEY, match);
       renderApp();
-      refreshRiderOrdersFromBackend();
+      await refreshRiderOrdersFromBackend();
     });
   }
 
@@ -466,13 +540,14 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
   async function updateOrderGroup(orderIds, updatesBuilder, syncMeta = null) {
     const rider = getSession();
     const orders = getOrders();
-    const idSet = new Set(orderIds);
+    const idSet = new Set(orderIds.map((x) => String(x)));
     const snapshots = [];
 
     orders.forEach((o, i) => {
-      if (idSet.has(o.orderId)) {
+      const key = String(o.orderId || o.id || "");
+      if (idSet.has(key)) {
         const patch = typeof updatesBuilder === "function" ? updatesBuilder(o) : updatesBuilder;
-        const merged = { ...o, ...patch };
+        const merged = { ...o, ...patch, orderId: o.orderId || key };
         orders[i] = merged;
         snapshots.push(merged);
       }
@@ -486,30 +561,33 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
     let anyQueued = false;
 
     for (const order of snapshots) {
-      const actionKey = `${order.orderId}:${syncMeta.deliveryStatus || syncMeta.status || "update"}`;
+      const key = String(order.orderId || order.id || "");
       const clientActionId =
         "act_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
 
       const res = await syncRiderStatusToBackend(
-        order.orderId,
+        key,
         {
           status: syncMeta.status ?? order.status,
           deliveryStatus: syncMeta.deliveryStatus ?? order.deliveryStatus,
           note: syncMeta.note ?? order.deliveryNote ?? "",
-          proofImage: syncMeta.proofImage !== undefined ? syncMeta.proofImage : order.proofImage,
+          proofImage:
+            syncMeta.proofImage !== undefined ? syncMeta.proofImage : order.proofImage,
           riderName: rider ? rider.name : "Rider",
           orderSnapshot: order
         },
-        { clientActionId, actionKey }
+        { clientActionId }
       );
 
       if (res.queued) anyQueued = true;
 
       if (res.ok && res.data && res.data.order) {
         const latestOrders = getOrders();
-        const idx = latestOrders.findIndex((item) => item.orderId === order.orderId);
+        const idx = latestOrders.findIndex(
+          (item) => String(item.orderId || item.id || "") === key
+        );
         if (idx !== -1) {
-          latestOrders[idx] = { ...latestOrders[idx], ...res.data.order };
+          latestOrders[idx] = { ...latestOrders[idx], ...res.data.order, pendingSync: false };
           saveOrders(latestOrders);
         }
       }
@@ -573,7 +651,10 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
     container.addEventListener("click", async (e) => {
       const thumb = e.target.closest(".rider-item-thumb");
       if (thumb) {
-        openPhotoLightbox(thumb.getAttribute("data-full-src"), thumb.getAttribute("data-title"));
+        openPhotoLightbox(
+          thumb.getAttribute("data-full-src"),
+          thumb.getAttribute("data-title")
+        );
         return;
       }
 
@@ -610,7 +691,9 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
 
       let reason = "";
       if (action === "failed") {
-        const rawReason = window.prompt("Reason for failed delivery (required — e.g. phone off, wrong address):");
+        const rawReason = window.prompt(
+          "Reason for failed delivery (required — e.g. phone off, wrong address):"
+        );
         if (rawReason === null) return;
         reason = rawReason.trim();
         if (!reason) {
@@ -693,7 +776,7 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
 
   function renderGroupCard(title, items, merchantMap, productMap, isBatch) {
     const first = items[0];
-    const ids = items.map((o) => o.orderId);
+    const ids = items.map((o) => o.orderId || o.id);
     const idsAttr = escapeHtml(ids.join(","));
     const currency = first.currency || "ETB";
     const totalToCollect = items.reduce((sum, o) => sum + Number(o.totalPrice || 0), 0);
@@ -714,19 +797,20 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
 
     const itemsHtml = items
       .map((o) => {
+        const orderCode = o.orderId || o.id;
         const qty = Math.max(1, Number(o.quantity || 1));
-        const merch = o.merchantId ? merchantMap.get(o.merchantId) : null;
+        const merch = o.merchantId ? merchantMap.get(String(o.merchantId)) : null;
         const { color, image } = getOrderMedia(o, productMap);
         const colorDot = color ? ` • Color: ${buildColorDotHtml(color)}` : "";
         const thumbHtml = image
-          ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(o.productName || o.orderId)}" class="rider-item-thumb" data-full-src="${escapeHtml(image)}" data-title="${escapeHtml(o.productName || o.orderId)}" style="width:42px; height:42px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1; cursor:zoom-in; flex-shrink:0;" />`
+          ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(o.productName || orderCode)}" class="rider-item-thumb" data-full-src="${escapeHtml(image)}" data-title="${escapeHtml(o.productName || orderCode)}" style="width:42px; height:42px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1; cursor:zoom-in; flex-shrink:0;" />`
           : "";
 
         return `
           <li style="margin-bottom:8px; display:flex; align-items:center; gap:10px;">
             ${thumbHtml}
             <div>
-              <strong>${escapeHtml(o.orderId)}</strong> — ${escapeHtml(o.productName)}
+              <strong>${escapeHtml(orderCode)}</strong> — ${escapeHtml(o.productName)}
               (${escapeHtml(o.size || "—")} × ${qty}${colorDot})
               ${merch ? `<span class="muted-label">• Pickup: ${escapeHtml(merch.name)}</span>` : ""}
             </div>
@@ -811,34 +895,47 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
   }
 
   function renderDashboard(rider) {
-    riderNameTitle.textContent = rider.name;
+    if (riderNameTitle) riderNameTitle.textContent = rider.name;
     const allOrders = getOrders();
     const merchantMap = getMerchantsMap();
     const productMap = getProductsMap();
-    const assigned = allOrders.filter((o) => o.riderId === rider.id);
 
-    const activeOrders = assigned.filter((o) => !["Delivered", "Cancelled", "Delivery Failed"].includes(o.status || ""));
+    const riderId = String(rider.id || "");
+    const riderPhone = cleanPhone(rider.phone);
+    const assigned = allOrders.filter((o) => {
+      if (o.riderId && String(o.riderId) === riderId) return true;
+      if (o.riderPhone && cleanPhone(o.riderPhone) === riderPhone) return true;
+      return false;
+    });
+
+    const activeOrders = assigned.filter(
+      (o) => !["Delivered", "Cancelled", "Delivery Failed"].includes(o.status || "")
+    );
     const deliveredOrders = assigned.filter((o) => o.status === "Delivered");
     const codTotal = activeOrders.reduce((sum, o) => sum + Number(o.totalPrice || 0), 0);
 
-    statActive.textContent = activeOrders.length;
-    statDelivered.textContent = deliveredOrders.length;
-    statCod.textContent = `${codTotal.toLocaleString()} ETB`;
+    if (statActive) statActive.textContent = activeOrders.length;
+    if (statDelivered) statDelivered.textContent = deliveredOrders.length;
+    if (statCod) statCod.textContent = `${codTotal.toLocaleString()} ETB`;
 
     const mode = filterSelect ? filterSelect.value : "active";
     let filtered = assigned;
     if (mode === "active") {
       filtered = activeOrders;
     } else if (mode === "completed") {
-      filtered = assigned.filter((o) => ["Delivered", "Cancelled", "Delivery Failed"].includes(o.status || ""));
+      filtered = assigned.filter((o) =>
+        ["Delivered", "Cancelled", "Delivery Failed"].includes(o.status || "")
+      );
     }
 
     if (!filtered.length) {
-      container.innerHTML = `
-        <div class="order-box">
-          <p class="muted-label">No assigned deliveries in this view yet. Ask Admin to assign an order to <strong>${escapeHtml(rider.name)}</strong>.</p>
-        </div>
-      `;
+      if (container) {
+        container.innerHTML = `
+          <div class="order-box">
+            <p class="muted-label">No assigned deliveries in this view yet. Ask Admin to assign an order to <strong>${escapeHtml(rider.name)}</strong>.</p>
+          </div>
+        `;
+      }
       updateSyncBanner();
       return;
     }
@@ -860,25 +957,26 @@ async function syncRiderStatusToBackend(orderId, payload, options = {}) {
       cards.push(renderGroupCard(batchId, items, merchantMap, productMap, items.length > 1));
     });
     standalone.forEach((o) => {
-      cards.push(renderGroupCard(o.orderId, [o], merchantMap, productMap, false));
+      const code = o.orderId || o.id;
+      cards.push(renderGroupCard(code, [o], merchantMap, productMap, false));
     });
 
-    container.innerHTML = cards.join("");
+    if (container) container.innerHTML = cards.join("");
     updateSyncBanner();
   }
 
   function renderApp() {
     const rider = getSession();
     if (rider) {
-      loginSection.style.display = "none";
-      dashboardSection.style.display = "block";
-      logoutBtn.style.display = "inline-block";
+      if (loginSection) loginSection.style.display = "none";
+      if (dashboardSection) dashboardSection.style.display = "block";
+      if (logoutBtn) logoutBtn.style.display = "inline-block";
       ensureSyncBanner();
       renderDashboard(rider);
     } else {
-      loginSection.style.display = "block";
-      dashboardSection.style.display = "none";
-      logoutBtn.style.display = "none";
+      if (loginSection) loginSection.style.display = "block";
+      if (dashboardSection) dashboardSection.style.display = "none";
+      if (logoutBtn) logoutBtn.style.display = "none";
     }
   }
 

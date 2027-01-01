@@ -3,6 +3,14 @@
   const CART_KEY = "droppay_cart";
   const LAST_ORDER_KEY = "droppay_last_order";
 
+  const isLocal =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  const API_BASE_URL = String(
+    window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+  ).replace(/\/+$/, "");
+
   const COLOR_HEX_MAP = {
     black: "#111827",
     ጥቁር: "#111827",
@@ -31,6 +39,9 @@
     purple: "#7c3aed",
     ሐምራዊ: "#7c3aed"
   };
+
+  const remoteOrdersCache = new Map();
+  let remoteFetchInFlight = null;
 
   function readJson(key, fallback) {
     try {
@@ -73,18 +84,64 @@
   }
 
   function getOrdersMap() {
-    const orders = readJson(ORDERS_KEY, []);
     const map = new Map();
-    if (Array.isArray(orders)) {
-      orders.forEach((o) => {
-        if (o && o.orderId) map.set(String(o.orderId), o);
+
+    const localOrders = readJson(ORDERS_KEY, []);
+    if (Array.isArray(localOrders)) {
+      localOrders.forEach((o) => {
+        const id = String((o && (o.orderId || o.id)) || "").trim();
+        if (id) map.set(id, o);
       });
     }
+
     const lastOrder = readJson(LAST_ORDER_KEY, null);
-    if (lastOrder && lastOrder.orderId && !map.has(String(lastOrder.orderId))) {
-      map.set(String(lastOrder.orderId), lastOrder);
+    if (lastOrder) {
+      const id = String(lastOrder.orderId || lastOrder.id || "").trim();
+      if (id && !map.has(id)) map.set(id, lastOrder);
     }
+
+    if (Array.isArray(window.DROPPAY_ORDERS)) {
+      window.DROPPAY_ORDERS.forEach((o) => {
+        const id = String((o && (o.orderId || o.id)) || "").trim();
+        if (id) map.set(id, { ...(map.get(id) || {}), ...o });
+      });
+    }
+
+    for (const [id, o] of remoteOrdersCache.entries()) {
+      map.set(id, { ...(map.get(id) || {}), ...o });
+    }
+
     return map;
+  }
+
+  async function fetchOrderFromBackend(orderId) {
+    const target = String(orderId || "").trim();
+    if (!target) return null;
+    if (remoteOrdersCache.has(target)) return remoteOrdersCache.get(target);
+    if (remoteFetchInFlight) return remoteFetchInFlight;
+
+    remoteFetchInFlight = (async () => {
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}/api/orders/${encodeURIComponent(target)}`
+        );
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        const order = data && data.order ? data.order : data;
+        if (order && (order.orderId || order.id)) {
+          const key = String(order.orderId || order.id).trim();
+          remoteOrdersCache.set(key, order);
+          return order;
+        }
+        return null;
+      } catch (_) {
+        return null;
+      } finally {
+        remoteFetchInFlight = null;
+      }
+    })();
+
+    return remoteFetchInFlight;
   }
 
   function syncCartDom() {
@@ -116,7 +173,8 @@
         const badgeWrap = document.createElement("div");
         badgeWrap.style.marginTop = "4px";
         badgeWrap.innerHTML = buildColorDotHtml(color);
-        const target = el.querySelector(".cart-item-meta, .item-meta, td:nth-child(2), .product-info") || el;
+        const target =
+          el.querySelector(".cart-item-meta, .item-meta, td:nth-child(2), .product-info") || el;
         target.appendChild(badgeWrap);
       }
 
@@ -126,10 +184,16 @@
 
   function syncOrderAndTrackDom() {
     const ordersMap = getOrdersMap();
-    if (!ordersMap.size) return;
-
     const params = new URLSearchParams(window.location.search);
-    const queryOrderId = params.get("id") || params.get("orderId") || "";
+    const queryOrderId = (params.get("id") || params.get("orderId") || "").trim();
+
+    if (queryOrderId && !ordersMap.has(queryOrderId)) {
+      fetchOrderFromBackend(queryOrderId).then((order) => {
+        if (order) scheduleSync();
+      });
+    }
+
+    if (!ordersMap.size) return;
 
     const cards = document.querySelectorAll(
       "#orderSummary, #orderDetails, #trackResult, #trackingResult, .order-card, .order-box, .track-card"
@@ -175,6 +239,16 @@
     syncOrderAndTrackDom();
   }
 
+  let syncScheduled = false;
+  function scheduleSync() {
+    if (syncScheduled) return;
+    syncScheduled = true;
+    requestAnimationFrame(() => {
+      syncScheduled = false;
+      syncAll();
+    });
+  }
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", syncAll);
   } else {
@@ -182,18 +256,21 @@
   }
 
   const observer = new MutationObserver(() => {
-    syncAll();
+    scheduleSync();
   });
-  observer.observe(document.body, { childList: true, subtree: true });
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
 
-  window.addEventListener("droppay:cart-updated", syncAll);
+  window.addEventListener("droppay:cart-updated", scheduleSync);
   window.addEventListener("storage", (e) => {
-    if (!e.key || e.key.startsWith("droppay_")) syncAll();
+    if (!e.key || e.key.startsWith("droppay_")) scheduleSync();
   });
 
   window.DropPayOrderMedia = {
     resolveColorHex,
     buildColorDotHtml,
-    syncAll
+    syncAll,
+    fetchOrderFromBackend
   };
 })();

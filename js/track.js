@@ -1,12 +1,14 @@
 (function () {
   const ORDERS_KEY = "droppay_orders";
-  const API_BASE =
-  window.DROPPAY_API_BASE ||
-  (window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1"
-    ? "http://localhost:4000"
-    : "");
-  const FETCH_TIMEOUT_MS = 8000;
+  const API_BASE = String(
+    window.DROPPAY_API_BASE ||
+      (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1"
+        ? "http://localhost:4000"
+        : "")
+  ).replace(/\/+$/, "");
+
+  const FETCH_TIMEOUT_MS = 25000;
 
   const form = document.getElementById("trackForm");
   const input = document.getElementById("trackQuery");
@@ -36,7 +38,13 @@
 
   function cleanPhone(val) {
     const digits = String(val || "").replace(/\D/g, "");
-    return digits.startsWith("251") && digits.length === 12 ? "0" + digits.slice(3) : digits;
+    return digits.startsWith("251") && digits.length === 12
+      ? "0" + digits.slice(3)
+      : digits;
+  }
+
+  function getOrderCode(order) {
+    return String((order && (order.orderId || order.id)) || "").trim();
   }
 
   function readOrders() {
@@ -114,6 +122,7 @@
   }
 
   function renderSingleOrderCard(o, allOrders) {
+    const code = getOrderCode(o);
     const qty = Math.max(1, Number(o.quantity || 1));
     const sizeLabel = o.size || "—";
     const totalLabel = Number(o.totalPrice || 0).toLocaleString();
@@ -126,7 +135,9 @@
       : "";
 
     const siblings = o.batchId
-      ? allOrders.filter((item) => item.batchId === o.batchId && item.orderId !== o.orderId)
+      ? allOrders.filter(
+          (item) => item.batchId === o.batchId && getOrderCode(item) !== code
+        )
       : [];
 
     const batchNote =
@@ -136,14 +147,15 @@
             <strong>Part of ${escapeHtml(o.batchId)}</strong> (${siblings.length} other item${siblings.length > 1 ? "s" : ""})
             <ul style="margin:6px 0 0; padding-left:18px;">
               ${siblings
-                .map(
-                  (s) => `
-                <li>
-                  <a href="order.html?id=${encodeURIComponent(s.orderId)}">${escapeHtml(s.orderId)}</a> —
-                  ${escapeHtml(s.productName)} (${escapeHtml(s.size || "—")} × ${Math.max(1, Number(s.quantity || 1))})
-                </li>
-              `
-                )
+                .map((s) => {
+                  const sCode = getOrderCode(s);
+                  return `
+                    <li>
+                      <a href="order.html?id=${encodeURIComponent(sCode)}">${escapeHtml(sCode)}</a> —
+                      ${escapeHtml(s.productName)} (${escapeHtml(s.size || "—")} × ${Math.max(1, Number(s.quantity || 1))})
+                    </li>
+                  `;
+                })
                 .join("")}
             </ul>
           </div>
@@ -151,13 +163,13 @@
         : "";
 
     const cancelBtn = canCancel
-      ? `<button type="button" class="btn-copy btn-danger btn-cancel-track" data-order-id="${escapeHtml(o.orderId)}" style="margin-top:10px;">Cancel Order</button>`
+      ? `<button type="button" class="btn-copy btn-danger btn-cancel-track" data-order-id="${escapeHtml(code)}" style="margin-top:10px;">Cancel Order</button>`
       : "";
 
     return `
       <div class="order-box" style="margin-bottom:16px;">
         <div class="badge-success">${escapeHtml(status)}</div>
-        <h2>${escapeHtml(o.orderId)} — ${escapeHtml(o.productName)}</h2>
+        <h2>${escapeHtml(code)} — ${escapeHtml(o.productName)}</h2>
         ${renderTimeline(status)}
         <p class="muted-label">Size: ${escapeHtml(sizeLabel)} | Qty: ${qty} | Total: ${totalLabel} ${escapeHtml(currency)}</p>
         <p><strong>Customer:</strong> ${escapeHtml(o.customerName)} (${escapeHtml(o.customerPhone)})</p>
@@ -165,7 +177,7 @@
         ${riderHtml}
         ${batchNote}
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-          <a href="order.html?id=${encodeURIComponent(o.orderId)}" class="back-link" style="margin-top:10px;">Open full receipt &amp; account details →</a>
+          <a href="order.html?id=${encodeURIComponent(code)}" class="back-link" style="margin-top:10px;">Open full receipt &amp; account details →</a>
           ${cancelBtn}
         </div>
       </div>
@@ -176,7 +188,9 @@
     const first = items[0];
     const currency = first.currency || "ETB";
     const status = first.status || "Pending Confirmation";
-    const allPending = items.every((o) => (o.status || "Pending Confirmation") === "Pending Confirmation");
+    const allPending = items.every(
+      (o) => (o.status || "Pending Confirmation") === "Pending Confirmation"
+    );
 
     const subtotal = items.reduce(
       (sum, o) =>
@@ -219,14 +233,15 @@
         <ul style="margin:10px 0; padding-left:18px;">
           ${items
             .map((o) => {
+              const code = getOrderCode(o);
               const qty = Math.max(1, Number(o.quantity || 1));
               return `
                 <li style="margin-bottom:6px;">
-                  <strong>${escapeHtml(o.orderId)}</strong> — ${escapeHtml(o.productName)}
+                  <strong>${escapeHtml(code)}</strong> — ${escapeHtml(o.productName)}
                   (${escapeHtml(o.size || "—")} × ${qty}) —
                   <span class="muted-label">${escapeHtml(o.status || "Pending Confirmation")}</span> —
                   <strong>${Number(o.totalPrice || 0).toLocaleString()} ${escapeHtml(o.currency || currency)}</strong>
-                  <a href="order.html?id=${encodeURIComponent(o.orderId)}" style="margin-left:6px;">Receipt</a>
+                  <a href="order.html?id=${encodeURIComponent(code)}" style="margin-left:6px;">Receipt</a>
                 </li>
               `;
             })
@@ -243,11 +258,16 @@
     `;
   }
 
-  function renderResults(matches, allOrders, mode) {
+  function renderResults(matches, allOrders, mode, { loading = false } = {}) {
     if (!resultsEl) return;
 
+    if (loading && !matches.length) {
+      resultsEl.innerHTML = `<div class="order-box"><p class="muted-label">Searching orders...</p></div>`;
+      return;
+    }
+
     if (!matches.length) {
-      resultsEl.innerHTML = `<div class="order-box"><p class="muted-label">No matching order found on this device.</p></div>`;
+      resultsEl.innerHTML = `<div class="order-box"><p class="muted-label">No matching order found.</p></div>`;
       return;
     }
 
@@ -284,7 +304,7 @@
     resultsEl.innerHTML = htmlParts.join("");
   }
 
-  function runSearch(raw) {
+  function runSearch(raw, { loading = false } = {}) {
     const trimmed = String(raw || "").trim();
     const upper = trimmed.toUpperCase();
     const phoneDigits = cleanPhone(trimmed);
@@ -295,16 +315,16 @@
       const matches = allOrders.filter(
         (o) => String(o.batchId || "").toUpperCase() === upper
       );
-      renderResults(matches, allOrders, "batch");
+      renderResults(matches, allOrders, "batch", { loading });
       return;
     }
 
     const exactOrderMatches = allOrders.filter(
-      (o) => String(o.orderId || "").toUpperCase() === upper
+      (o) => getOrderCode(o).toUpperCase() === upper
     );
     if (exactOrderMatches.length) {
       lastQuery = { raw: trimmed, mode: "single_order" };
-      renderResults(exactOrderMatches, allOrders, "single_order");
+      renderResults(exactOrderMatches, allOrders, "single_order", { loading });
       return;
     }
 
@@ -314,7 +334,7 @@
         phoneDigits.length >= 9 &&
         cleanPhone(o.customerPhone || "") === phoneDigits
     );
-    renderResults(phoneMatches, allOrders, "phone");
+    renderResults(phoneMatches, allOrders, "phone", { loading });
   }
 
   async function fetchTrackOrdersFromBackend(query) {
@@ -334,8 +354,8 @@
 
         if (Array.isArray(data)) return data;
         if (Array.isArray(data?.orders)) return data.orders;
-        if (data?.order && data.order.orderId) return [data.order];
-        if (data?.orderId) return [data];
+        if (data?.order && getOrderCode(data.order)) return [data.order];
+        if (getOrderCode(data)) return [data];
       } catch (_) {
         // Fallback to next URL or localStorage cache
       }
@@ -357,13 +377,21 @@
       const remoteList = await fetchTrackOrdersFromBackend(raw);
       if (Array.isArray(remoteList) && remoteList.length) {
         const localOrders = readOrders();
-        const byId = new Map(localOrders.map((o) => [o.orderId, o]));
+        const byId = new Map(localOrders.map((o) => [getOrderCode(o), o]));
         remoteList.forEach((item) => {
-          if (item && item.orderId) {
-            byId.set(item.orderId, { ...(byId.get(item.orderId) || {}), ...item });
+          const code = getOrderCode(item);
+          if (code) {
+            byId.set(code, {
+              ...(byId.get(code) || {}),
+              ...item,
+              orderId: item.orderId || code,
+              pendingSync: false
+            });
           }
         });
-        saveOrders(Array.from(byId.values()));
+        const merged = Array.from(byId.values());
+        window.DROPPAY_ORDERS = merged;
+        saveOrders(merged);
       }
       runSearch(raw);
     } finally {
@@ -372,31 +400,36 @@
   }
 
   async function syncCancellationToBackend(orderId, reason) {
-    const actionKey = `cancel_${orderId}`;
+    const clientActionId = `cancel_${orderId}_${Date.now()}`;
     const url = `${API_BASE}/api/orders/${encodeURIComponent(orderId)}/cancel`;
-    const body = { status: "Cancelled", cancelledBy: "customer", reason };
-
-    if (window.DropPaySyncQueue?.enqueue) {
-      window.DropPaySyncQueue.enqueue({
-        url,
-        method: "PATCH",
-        headers: { "X-Client-Action-Id": actionKey },
-        body
-      });
-      return;
-    }
+    const body = { status: "Cancelled", cancelledBy: "customer", reason, clientActionId };
 
     try {
-      await fetchWithTimeout(url, {
+      const res = await fetchWithTimeout(url, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "X-Client-Action-Id": actionKey
+          "X-Client-Action-Id": clientActionId
         },
         body: JSON.stringify(body)
       });
+      if (!res.ok && (res.status === 408 || res.status === 429 || res.status >= 500)) {
+        window.DropPaySyncQueue?.enqueue?.({
+          url,
+          method: "PATCH",
+          headers: { "X-Client-Action-Id": clientActionId },
+          body,
+          clientActionId
+        });
+      }
     } catch (_) {
-      // Keep local cancelled state if offline
+      window.DropPaySyncQueue?.enqueue?.({
+        url,
+        method: "PATCH",
+        headers: { "X-Client-Action-Id": clientActionId },
+        body,
+        clientActionId
+      });
     }
   }
 
@@ -410,9 +443,7 @@
       if (cancellingKeys.has(lockKey)) return;
 
       const ok = window.confirm(
-        batchId
-          ? `Cancel all orders in ${batchId}?`
-          : `Cancel order ${orderId}?`
+        batchId ? `Cancel all orders in ${batchId}?` : `Cancel order ${orderId}?`
       );
       if (!ok) return;
 
@@ -427,7 +458,8 @@
         const affectedIds = [];
 
         orders.forEach((o, i) => {
-          const match = batchId ? o.batchId === batchId : o.orderId === orderId;
+          const code = getOrderCode(o);
+          const match = batchId ? o.batchId === batchId : code === orderId;
           if (match && (o.status || "Pending Confirmation") === "Pending Confirmation") {
             orders[i] = {
               ...o,
@@ -435,7 +467,7 @@
               cancelledAt: now,
               cancelledBy: "customer"
             };
-            affectedIds.push(o.orderId);
+            if (code) affectedIds.push(code);
           }
         });
 
@@ -444,6 +476,9 @@
 
         for (const id of affectedIds) {
           await syncCancellationToBackend(id, "Cancelled by customer");
+        }
+        if (lastQuery.raw) {
+          await refreshTrackFromBackend(lastQuery.raw);
         }
       } finally {
         cancellingKeys.delete(lockKey);
@@ -459,7 +494,7 @@
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const q = input ? input.value : "";
-      runSearch(q);
+      runSearch(q, { loading: true });
       refreshTrackFromBackend(q);
     });
   }
@@ -469,9 +504,13 @@
     refreshTrackFromBackend(e?.detail?.query);
   });
 
-  const initialQuery = (input && input.value.trim()) || "";
+  const params = new URLSearchParams(window.location.search);
+  const urlQuery = (params.get("q") || params.get("id") || params.get("orderId") || "").trim();
+  const initialQuery = (input && input.value.trim()) || urlQuery;
+
   if (initialQuery) {
-    runSearch(initialQuery);
+    if (input && !input.value.trim()) input.value = initialQuery;
+    runSearch(initialQuery, { loading: true });
     refreshTrackFromBackend(initialQuery);
   }
 })();

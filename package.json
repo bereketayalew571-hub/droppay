@@ -2,8 +2,12 @@
   "name": "droppay-backend",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "check": "node -c server.js && node -c db.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

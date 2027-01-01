@@ -3,6 +3,14 @@
   const MERCHANTS_KEY = "droppay_merchants";
   const CONFIG_KEY = "droppay_config";
 
+  const isLocal =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  const API_BASE_URL = String(
+    window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+  ).replace(/\/+$/, "");
+
   const COLOR_HEX_MAP = {
     black: "#111827",
     ጥቁር: "#111827",
@@ -43,6 +51,12 @@
     }
   }
 
+  function writeJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) {}
+  }
+
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -59,22 +73,34 @@
     return "#64748b";
   }
 
+  function normalizeList(payload, keys) {
+    if (Array.isArray(payload)) return payload;
+    for (const k of keys) {
+      if (payload && Array.isArray(payload[k])) return payload[k];
+    }
+    return [];
+  }
+
   function getProducts() {
+    if (Array.isArray(window.DROPPAY_PRODUCTS) && window.DROPPAY_PRODUCTS.length) {
+      return window.DROPPAY_PRODUCTS;
+    }
     const stored = readJson(PRODUCTS_KEY, null);
-    if (Array.isArray(stored) && stored.length) return stored;
-    return Array.isArray(window.DROPPAY_PRODUCTS) ? window.DROPPAY_PRODUCTS : [];
+    return Array.isArray(stored) ? stored : [];
   }
 
   function getMerchants() {
+    if (Array.isArray(window.DROPPAY_MERCHANTS) && window.DROPPAY_MERCHANTS.length) {
+      return window.DROPPAY_MERCHANTS;
+    }
     const stored = readJson(MERCHANTS_KEY, null);
-    if (Array.isArray(stored) && stored.length) return stored;
-    return Array.isArray(window.DROPPAY_MERCHANTS) ? window.DROPPAY_MERCHANTS : [];
+    return Array.isArray(stored) ? stored : [];
   }
 
   function getConfig() {
     const fallback = window.DROPPAY_CONFIG || { deliveryFee: 150, currency: "ETB" };
     const merged = { ...fallback, ...readJson(CONFIG_KEY, {}) };
-    merged.deliveryFee = Math.max(0, Math.round(Number(merged.deliveryFee || 0)));
+    merged.deliveryFee = Math.max(0, Math.round(Number(merged.deliveryFee ?? 150)));
     merged.currency = merged.currency || "ETB";
     return merged;
   }
@@ -95,44 +121,81 @@
   }
 
   const params = new URLSearchParams(window.location.search);
-  const id = params.get("id");
-  const products = getProducts();
-  const merchants = getMerchants();
-  const merchantMap = new Map(merchants.map((m) => [m.id, m]));
-  const config = getConfig();
+  const id = String(params.get("id") || "").trim();
 
-  const product = products.find((p) => p.id === id) || products[0];
-  if (!product) return;
-
-  const merchant = product.merchantId ? merchantMap.get(product.merchantId) : null;
-  const merchantBlocked =
-    merchant && (merchant.status === "suspended" || merchant.status === "pending");
-  const isOutOfStock = product.inStock === false || merchantBlocked;
-
-  const backLink = document.getElementById("backToCollection");
-  if (backLink) {
-    backLink.href = `collection.html?category=${encodeURIComponent(product.category || "men")}`;
-  }
-
-  const galleryImages = getProductImages(product);
-  const colors = getProductColors(product);
-  const variants = Array.isArray(product.variants) ? product.variants : [];
+  let config = getConfig();
+  let products = getProducts();
+  let merchants = getMerchants();
+  let product =
+    (id
+      ? products.find((p) => String(p.id || p.productId || "") === id)
+      : null) || products[0];
 
   let activeImageIndex = 0;
-  let selectedColor = colors[0] || "";
+  let selectedColor = "";
   let isSubmittingOrder = false;
 
+  const backLink = document.getElementById("backToCollection");
   const imgEl = document.getElementById("productImage");
   const thumbsEl = document.getElementById("productGalleryThumbs");
   const colorFieldWrap = document.getElementById("colorFieldWrap");
   const colorSwatchesEl = document.getElementById("colorSwatches");
   const colorSelectEl = document.getElementById("colorSelect");
+  const brandEl = document.getElementById("productBrand");
+  const merchantEl = document.getElementById("productMerchant");
+  const nameEl = document.getElementById("productName");
+  const priceEl = document.getElementById("productPrice");
+  const deliveryFeeEl = document.getElementById("deliveryFeeText");
+  const sizeSelect = document.getElementById("sizeSelect");
+  const form = document.getElementById("orderForm");
+  const qtyInput = document.getElementById("quantityInput");
+  const nameInput = document.getElementById("customerName");
+  const phoneInput = document.getElementById("customerPhone");
+  const addressInput = document.getElementById("customerAddress");
+  const totalPreviewEl = document.getElementById("orderTotalPreview");
+  const formErrorEl = document.getElementById("orderErrorMsg");
+  const submitBtn = document.getElementById("orderSubmitBtn");
+  const addToCartBtn = document.getElementById("addToCartBtn");
+  const cartFeedbackEl = document.getElementById("cartFeedbackMsg");
+  const cartCountEl = document.getElementById("cartCount");
+
+  function syncCartBadge() {
+    if (cartCountEl && window.DropPayCart) {
+      cartCountEl.textContent = String(window.DropPayCart.getCartCount());
+    }
+  }
+
+  window.addEventListener("droppay:cart-updated", syncCartBadge);
+  syncCartBadge();
+
+  function getUnitPrice() {
+    return product ? Math.max(0, Number(product.price || 0)) : 0;
+  }
+
+  function getQuantity() {
+    const raw = qtyInput ? Number(qtyInput.value) : 1;
+    if (!Number.isFinite(raw) || raw < 1) return 1;
+    return Math.min(20, Math.round(raw));
+  }
+
+  function updateTotalPreview() {
+    const qty = getQuantity();
+    const subtotal = getUnitPrice() * qty;
+    const total = subtotal + config.deliveryFee;
+    if (totalPreviewEl) {
+      totalPreviewEl.textContent = `Total (incl. delivery): ${total.toLocaleString()} ${config.currency}`;
+    }
+  }
 
   function getActiveImageSrc() {
+    if (!product) return "";
+    const galleryImages = getProductImages(product);
     return galleryImages[activeImageIndex] || galleryImages[0] || product.image || "";
   }
 
   function renderGallery() {
+    if (!product) return;
+    const galleryImages = getProductImages(product);
     if (imgEl) {
       imgEl.src = getActiveImageSrc();
       imgEl.alt = product.name || "Product preview";
@@ -165,19 +228,23 @@
   }
 
   function syncColorUi() {
-    if (!colors.length || !colorFieldWrap) {
-      if (colorFieldWrap) colorFieldWrap.style.display = "none";
+    if (!product || !colorFieldWrap) return;
+    const colors = getProductColors(product);
+    if (!colors.length) {
+      colorFieldWrap.style.display = "none";
       return;
+    }
+
+    if (!selectedColor || !colors.includes(selectedColor)) {
+      selectedColor = colors[0];
     }
 
     colorFieldWrap.style.display = "block";
 
-    if (colorSelectEl && !colorSelectEl.options.length) {
+    if (colorSelectEl) {
       colorSelectEl.innerHTML = colors
         .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
         .join("");
-    }
-    if (colorSelectEl && selectedColor) {
       colorSelectEl.value = selectedColor;
     }
 
@@ -209,7 +276,9 @@
 
   function selectColor(colorName, jumpToPhoto = true) {
     selectedColor = colorName || "";
-    if (jumpToPhoto && selectedColor) {
+    if (product && jumpToPhoto && selectedColor) {
+      const galleryImages = getProductImages(product);
+      const variants = Array.isArray(product.variants) ? product.variants : [];
       const lower = selectedColor.toLowerCase();
       const matched = variants.find(
         (v) => String(v?.color || "").trim().toLowerCase() === lower
@@ -223,10 +292,135 @@
     renderGallery();
   }
 
+  function renderProductView() {
+    if (!product) {
+      if (nameEl) nameEl.textContent = "Product not found";
+      if (submitBtn) submitBtn.disabled = true;
+      if (addToCartBtn) addToCartBtn.disabled = true;
+      return;
+    }
+
+    const merchantMap = new Map(merchants.map((m) => [String(m.id), m]));
+    const merchant = product.merchantId
+      ? merchantMap.get(String(product.merchantId))
+      : null;
+    const merchantBlocked =
+      merchant && (merchant.status === "suspended" || merchant.status === "pending");
+    const isOutOfStock = product.inStock === false || merchantBlocked;
+
+    if (backLink) {
+      backLink.href = `collection.html?category=${encodeURIComponent(product.category || "men")}`;
+    }
+
+    syncColorUi();
+    renderGallery();
+
+    if (brandEl) brandEl.textContent = product.brand || "";
+    if (merchantEl && merchant) {
+      merchantEl.textContent = `Sold by ${merchant.name}`;
+    }
+    if (nameEl) nameEl.textContent = product.name || "Product";
+    if (priceEl) {
+      priceEl.textContent = `${getUnitPrice().toLocaleString()} ${config.currency}`;
+    }
+    if (deliveryFeeEl) {
+      deliveryFeeEl.textContent = `Delivery fee (set by admin): ${config.deliveryFee.toLocaleString()} ${config.currency}`;
+    }
+
+    if (sizeSelect) {
+      const sizes =
+        Array.isArray(product.sizes) && product.sizes.length ? product.sizes : ["M"];
+      const prevSize = sizeSelect.value;
+      sizeSelect.innerHTML = sizes
+        .map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)
+        .join("");
+      if (prevSize && sizes.includes(prevSize)) sizeSelect.value = prevSize;
+    }
+
+    updateTotalPreview();
+
+    if (submitBtn) submitBtn.disabled = Boolean(isOutOfStock || isSubmittingOrder);
+    if (addToCartBtn) addToCartBtn.disabled = Boolean(isOutOfStock);
+
+    if (formErrorEl) {
+      formErrorEl.textContent = isOutOfStock
+        ? merchantBlocked
+          ? "This merchant is currently unavailable."
+          : "This product is currently out of stock."
+        : "";
+    }
+  }
+
+  async function syncFromBackend() {
+    const [cfgRes, merchRes, prodRes] = await Promise.allSettled([
+      fetch(`${API_BASE_URL}/api/config`),
+      fetch(`${API_BASE_URL}/api/merchants`),
+      id
+        ? fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`)
+        : fetch(`${API_BASE_URL}/api/products`)
+    ]);
+
+    if (cfgRes.status === "fulfilled" && cfgRes.value.ok) {
+      const data = await cfgRes.value.json().catch(() => ({}));
+      const cfg = data && data.config ? data.config : data;
+      if (cfg && typeof cfg === "object") {
+        config = {
+          ...config,
+          ...cfg,
+          deliveryFee: Math.max(0, Math.round(Number(cfg.deliveryFee ?? config.deliveryFee)))
+        };
+        window.DROPPAY_CONFIG = { ...(window.DROPPAY_CONFIG || {}), ...config };
+        writeJson(CONFIG_KEY, window.DROPPAY_CONFIG);
+      }
+    }
+
+    if (merchRes.status === "fulfilled" && merchRes.value.ok) {
+      const data = await merchRes.value.json().catch(() => ({}));
+      const list = normalizeList(data, ["merchants", "data", "items"]);
+      if (list.length) {
+        merchants = list;
+        window.DROPPAY_MERCHANTS = list;
+        writeJson(MERCHANTS_KEY, list);
+      }
+    }
+
+    if (prodRes.status === "fulfilled" && prodRes.value.ok) {
+      const data = await prodRes.value.json().catch(() => ({}));
+      const fetchedProduct = data && data.product ? data.product : null;
+      const list = fetchedProduct
+        ? [fetchedProduct]
+        : normalizeList(data, ["products", "data", "items"]);
+
+      if (fetchedProduct) {
+        product = fetchedProduct;
+        const merged = [
+          fetchedProduct,
+          ...products.filter(
+            (p) => String(p.id || p.productId || "") !== String(fetchedProduct.id)
+          )
+        ];
+        products = merged;
+        window.DROPPAY_PRODUCTS = merged;
+        writeJson(PRODUCTS_KEY, merged);
+      } else if (list.length) {
+        products = list;
+        window.DROPPAY_PRODUCTS = list;
+        writeJson(PRODUCTS_KEY, list);
+        product =
+          (id
+            ? list.find((p) => String(p.id || p.productId || "") === id)
+            : null) || list[0];
+      }
+    }
+
+    renderProductView();
+  }
+
   if (thumbsEl) {
     thumbsEl.addEventListener("click", (e) => {
       const btn = e.target.closest(".gallery-thumb-btn");
-      if (!btn) return;
+      if (!btn || !product) return;
+      const galleryImages = getProductImages(product);
       const idx = Number(btn.getAttribute("data-index"));
       if (!Number.isInteger(idx) || idx < 0 || idx >= galleryImages.length) return;
       activeImageIndex = idx;
@@ -248,99 +442,26 @@
     });
   }
 
-  syncColorUi();
-  renderGallery();
-
-  const brandEl = document.getElementById("productBrand");
-  if (brandEl) brandEl.textContent = product.brand || "";
-
-  const merchantEl = document.getElementById("productMerchant");
-  if (merchantEl && merchant) {
-    merchantEl.textContent = `Sold by ${merchant.name}`;
-  }
-
-  const nameEl = document.getElementById("productName");
-  if (nameEl) nameEl.textContent = product.name || "Product";
-
-  const unitPrice = Math.max(0, Number(product.price || 0));
-  const priceEl = document.getElementById("productPrice");
-  if (priceEl) {
-    priceEl.textContent = `${unitPrice.toLocaleString()} ${config.currency}`;
-  }
-
-  const deliveryFeeEl = document.getElementById("deliveryFeeText");
-  if (deliveryFeeEl) {
-    deliveryFeeEl.textContent = `Delivery fee (set by admin): ${config.deliveryFee.toLocaleString()} ${config.currency}`;
-  }
-
-  const sizeSelect = document.getElementById("sizeSelect");
-  if (sizeSelect) {
-    const sizes = Array.isArray(product.sizes) && product.sizes.length ? product.sizes : ["M"];
-    sizeSelect.innerHTML = sizes
-      .map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)
-      .join("");
-  }
-
-  const form = document.getElementById("orderForm");
-  const qtyInput = document.getElementById("quantityInput");
-  const nameInput = document.getElementById("customerName");
-  const phoneInput = document.getElementById("customerPhone");
-  const addressInput = document.getElementById("customerAddress");
-  const totalPreviewEl = document.getElementById("orderTotalPreview");
-  const formErrorEl = document.getElementById("orderErrorMsg");
-  const submitBtn = document.getElementById("orderSubmitBtn");
-  const addToCartBtn = document.getElementById("addToCartBtn");
-  const cartFeedbackEl = document.getElementById("cartFeedbackMsg");
-  const cartCountEl = document.getElementById("cartCount");
-
-  function syncCartBadge() {
-    if (cartCountEl && window.DropPayCart) {
-      cartCountEl.textContent = String(window.DropPayCart.getCartCount());
-    }
-  }
-
-  window.addEventListener("droppay:cart-updated", syncCartBadge);
-  syncCartBadge();
-
-  function getQuantity() {
-    const raw = qtyInput ? Number(qtyInput.value) : 1;
-    if (!Number.isFinite(raw) || raw < 1) return 1;
-    return Math.min(20, Math.round(raw));
-  }
-
-  function updateTotalPreview() {
-    const qty = getQuantity();
-    const subtotal = unitPrice * qty;
-    const total = subtotal + config.deliveryFee;
-    if (totalPreviewEl) {
-      totalPreviewEl.textContent = `Total (incl. delivery): ${total.toLocaleString()} ${config.currency}`;
-    }
-  }
-
-  updateTotalPreview();
-
-  if (isOutOfStock) {
-    if (submitBtn) submitBtn.disabled = true;
-    if (addToCartBtn) addToCartBtn.disabled = true;
-    if (formErrorEl) {
-      formErrorEl.textContent = merchantBlocked
-        ? "This merchant is currently unavailable."
-        : "This product is currently out of stock.";
-    }
-  }
-
   if (addToCartBtn) {
     addToCartBtn.addEventListener("click", () => {
-      if (isOutOfStock || !window.DropPayCart) return;
+      if (!product || !window.DropPayCart) return;
+      const merchantMap = new Map(merchants.map((m) => [String(m.id), m]));
+      const merchant = product.merchantId
+        ? merchantMap.get(String(product.merchantId))
+        : null;
+      const blocked =
+        product.inStock === false ||
+        (merchant && (merchant.status === "suspended" || merchant.status === "pending"));
+      if (blocked) return;
+
       const qty = getQuantity();
       const size = sizeSelect ? sizeSelect.value : "M";
       const chosenImage = getActiveImageSrc();
-      const itemForCart = {
-        ...product,
-        image: chosenImage || product.image,
-        color: selectedColor || ""
-      };
-      const res = window.DropPayCart.addToCart(itemForCart, size, qty);
+      const res = window.DropPayCart.addToCart(
+        { ...product, image: chosenImage || product.image, color: selectedColor || "" },
+        size,
+        qty
+      );
 
       if (!res.ok) {
         if (cartFeedbackEl) {
@@ -380,16 +501,16 @@
   function validateForm() {
     let valid = true;
 
-    const qty = getQuantity();
-    if (qtyInput && (Number(qtyInput.value) < 1 || !Number.isFinite(Number(qtyInput.value)))) {
+    if (qtyInput) {
       const qtyErr = ensureErrorEl(qtyInput);
-      qtyErr.textContent = "Quantity must be at least 1.";
-      qtyInput.classList.add("input-invalid");
-      valid = false;
-    } else if (qtyInput) {
-      const qtyErr = ensureErrorEl(qtyInput);
-      qtyErr.textContent = "";
-      qtyInput.classList.remove("input-invalid");
+      if (Number(qtyInput.value) < 1 || !Number.isFinite(Number(qtyInput.value))) {
+        qtyErr.textContent = "Quantity must be at least 1.";
+        qtyInput.classList.add("input-invalid");
+        valid = false;
+      } else {
+        qtyErr.textContent = "";
+        qtyInput.classList.remove("input-invalid");
+      }
     }
 
     const nameVal = nameInput.value.trim();
@@ -425,7 +546,7 @@
       addressInput.classList.remove("input-invalid");
     }
 
-    return { valid, qty, nameVal, phoneVal, addrVal };
+    return { valid, qty: getQuantity(), nameVal, phoneVal, addrVal };
   }
 
   [qtyInput, nameInput, phoneInput, addressInput].forEach((inp) => {
@@ -440,7 +561,7 @@
     form.setAttribute("novalidate", "true");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (isOutOfStock || isSubmittingOrder) return;
+      if (!product || isSubmittingOrder) return;
       if (formErrorEl) formErrorEl.textContent = "";
 
       const check = validateForm();
@@ -454,10 +575,12 @@
       }
 
       try {
+        const unitPrice = getUnitPrice();
         const subtotal = unitPrice * check.qty;
         const totalPrice = subtotal + config.deliveryFee;
         const orderId = "DP-" + Math.floor(1000 + Math.random() * 9000);
-        const clientOrderId = "ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+        const clientOrderId =
+          "ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
         const chosenImage = getActiveImageSrc();
 
         const draftOrder = {
@@ -494,7 +617,8 @@
           const subRes = await window.DropPaySubmitOrder(draftOrder, submitBtn);
           if (!subRes || (!subRes.ok && !subRes.queued)) {
             if (formErrorEl) {
-              formErrorEl.textContent = (subRes && subRes.error) || "Could not submit order.";
+              formErrorEl.textContent =
+                (subRes && subRes.error) || "Could not submit order.";
             }
             return;
           }
@@ -503,18 +627,19 @@
           const existing = readJson("droppay_orders", []);
           const list = Array.isArray(existing) ? existing : [];
           list.unshift(draftOrder);
-          localStorage.setItem("droppay_orders", JSON.stringify(list));
-          localStorage.setItem("droppay_last_order", JSON.stringify(draftOrder));
+          writeJson("droppay_orders", list);
+          writeJson("droppay_last_order", draftOrder);
         }
 
         window.location.href = `order.html?id=${encodeURIComponent(finalOrderId)}`;
       } finally {
         isSubmittingOrder = false;
-        if (submitBtn && !isOutOfStock) {
-          submitBtn.disabled = false;
-          if (prevBtnText) submitBtn.textContent = prevBtnText;
-        }
+        renderProductView();
+        if (submitBtn && prevBtnText) submitBtn.textContent = prevBtnText;
       }
     });
   }
+
+  renderProductView();
+  syncFromBackend().catch(() => {});
 })();

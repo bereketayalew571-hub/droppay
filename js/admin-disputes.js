@@ -1,41 +1,64 @@
-const DROPPAY_API_BASE =
-  window.DROPPAY_API_BASE ||
-  (window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1"
-    ? "http://localhost:4000"
-    : "");
-
-async function syncDisputeToBackend(orderId, payload) {
-  try {
-    const res = await apiFetch(
-      `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/dispute`,
-      {
-        role: "admin",
-        method: "POST",
-        body: payload
-      }
-    );
-    const data = await res.json();
-    return { ok: res.ok, status: res.status, data };
-  } catch (err) {
-    return { ok: false, offline: true, error: err };
-  }
-}
-
-async function fetchOrderFromBackend(orderId) {
-  try {
-    const res = await fetch(
-      `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}`
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data && data.order ? data.order : null;
-  } catch (_) {
-    return null;
-  }
-}
-
 (function () {
+  const isLocal =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  const DROPPAY_API_BASE = String(
+    window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+  ).replace(/\/+$/, "");
+
+  const PENDING_DISPUTES_KEY = "droppay_pending_dispute_syncs";
+
+  async function apiFetchJson(url, options = {}) {
+    if (typeof window.apiFetch === "function") {
+      const res = await window.apiFetch(url, options);
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    const token =
+      localStorage.getItem("droppay_admin_token") ||
+      sessionStorage.getItem("droppay_admin_token") ||
+      "";
+    const headers = {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {})
+    };
+    const res = await fetch(url, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async function syncDisputeToBackend(orderId, payload) {
+    try {
+      const body = typeof payload === "string" ? payload : JSON.stringify(payload);
+      return await apiFetchJson(
+        `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}/dispute`,
+        {
+          role: "admin",
+          method: "POST",
+          body
+        }
+      );
+    } catch (err) {
+      return { ok: false, offline: true, error: err };
+    }
+  }
+
+  async function fetchOrderFromBackend(orderId) {
+    try {
+      const res = await fetch(
+        `${DROPPAY_API_BASE}/api/orders/${encodeURIComponent(orderId)}`
+      );
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      return data && data.order ? data.order : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   const panel = document.getElementById("adminDisputePanel");
   const previewEl = document.getElementById("disputeOrderPreview");
   const faultEl = document.getElementById("disputeFaultSelect");
@@ -44,7 +67,6 @@ async function fetchOrderFromBackend(orderId) {
   const rejectBtn = document.getElementById("rejectClaimBtn");
   if (!panel || !previewEl || !faultEl) return;
 
-  // Add a quick Order ID picker right above the preview
   const pickerWrap = document.createElement("div");
   pickerWrap.style.cssText = "display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;";
   pickerWrap.innerHTML = `
@@ -69,6 +91,40 @@ async function fetchOrderFromBackend(orderId) {
       .replace(/"/g, "&quot;");
   }
 
+  function readPendingQueue() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PENDING_DISPUTES_KEY) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writePendingQueue(list) {
+    try {
+      localStorage.setItem(PENDING_DISPUTES_KEY, JSON.stringify(list));
+    } catch (_) {}
+  }
+
+  function queuePendingSync(orderId, payload) {
+    const queue = readPendingQueue().filter((item) => item.orderId !== orderId);
+    queue.push({ orderId, payload, queuedAt: new Date().toISOString() });
+    writePendingQueue(queue);
+  }
+
+  async function flushPendingSyncs() {
+    const queue = readPendingQueue();
+    if (!queue.length) return;
+    const remaining = [];
+    for (const item of queue) {
+      const res = await syncDisputeToBackend(item.orderId, item.payload);
+      if (!res.ok && res.offline) {
+        remaining.push(item);
+      }
+    }
+    writePendingQueue(remaining);
+  }
+
   function findOrdersStore() {
     const keys = ["droppay_orders", "orders", "dp_orders"];
     for (const k of keys) {
@@ -80,6 +136,34 @@ async function fetchOrderFromBackend(orderId) {
       } catch (_) {}
     }
     return { key: "droppay_orders", list: [] };
+  }
+
+  function syncOrderIntoCaches(order, preferredKey) {
+    if (!order) return;
+    const orderId = String(order.orderId || order.id || "");
+    if (!orderId) return;
+
+    if (Array.isArray(window.DROPPAY_ORDERS)) {
+      const idx = window.DROPPAY_ORDERS.findIndex(
+        (o) => String(o.orderId || o.id || "") === orderId
+      );
+      if (idx !== -1) window.DROPPAY_ORDERS[idx] = order;
+    }
+
+    const keys = [preferredKey, activeKey, "droppay_orders"].filter(Boolean);
+    const uniqueKeys = [...new Set(keys)];
+    for (const k of uniqueKeys) {
+      try {
+        const raw = localStorage.getItem(k);
+        const list = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(list)) continue;
+        const idx = list.findIndex((o) => String(o.orderId || o.id || "") === orderId);
+        if (idx !== -1) {
+          list[idx] = order;
+          localStorage.setItem(k, JSON.stringify(list));
+        }
+      } catch (_) {}
+    }
   }
 
   function setMsg(text) {
@@ -115,7 +199,10 @@ async function fetchOrderFromBackend(orderId) {
         if (!h || typeof h !== "object") continue;
         const statusText = String(h.status || "").toLowerCase();
         const reason = h.reason || h.note || h.failReason || h.comment || "";
-        if (String(reason).trim() && (statusText.includes("fail") || i === order.statusHistory.length - 1)) {
+        if (
+          String(reason).trim() &&
+          (statusText.includes("fail") || i === order.statusHistory.length - 1)
+        ) {
           return String(reason).trim();
         }
       }
@@ -193,6 +280,8 @@ async function fetchOrderFromBackend(orderId) {
       return;
     }
 
+    await flushPendingSyncs();
+
     const store = findOrdersStore();
     activeKey = store.key;
     const localFound = store.list.find(
@@ -206,6 +295,10 @@ async function fetchOrderFromBackend(orderId) {
       window.renderDisputePreview(null);
       setMsg("Order not found in API or localStorage.");
       return;
+    }
+
+    if (backendFound) {
+      syncOrderIntoCaches(backendFound, store.key);
     }
 
     setMsg(backendFound ? "Loaded from API" : `Loaded from ${store.key}`);
@@ -229,7 +322,9 @@ async function fetchOrderFromBackend(orderId) {
     if (idx !== -1) {
       store.list[idx].disputeFault = fault;
       store.list[idx].disputeResolution = `${decision} (${fault})`;
-      store.list[idx].disputes = Array.isArray(store.list[idx].disputes) ? store.list[idx].disputes : [];
+      store.list[idx].disputes = Array.isArray(store.list[idx].disputes)
+        ? store.list[idx].disputes
+        : [];
       store.list[idx].disputes.push(record);
       localStorage.setItem(activeKey || store.key, JSON.stringify(store.list));
       activeOrder = store.list[idx];
@@ -237,6 +332,7 @@ async function fetchOrderFromBackend(orderId) {
       activeOrder.disputeFault = fault;
       activeOrder.disputeResolution = `${decision} (${fault})`;
     }
+    syncOrderIntoCaches(activeOrder, activeKey || store.key);
   }
 
   async function saveResolution(decision) {
@@ -253,7 +349,6 @@ async function fetchOrderFromBackend(orderId) {
     const targetId = String(activeOrder.orderId || activeOrder.id || "");
     const proofImg = extractProofImage(activeOrder);
 
-    // Guard: warn if no proof photo is attached before approving Swap/Refund
     let allowWithoutProof = false;
     if (decision !== "Rejected" && !proofImg) {
       const ok = window.confirm(
@@ -266,15 +361,22 @@ async function fetchOrderFromBackend(orderId) {
       allowWithoutProof = true;
     }
 
-    setMsg("Syncing with API...");
-    let apiResult = await syncDisputeToBackend(targetId, {
+    const payload = {
       decision,
       fault,
       allowWithoutProof,
       orderSnapshot: activeOrder
-    });
+    };
 
-    if (!apiResult.offline && apiResult.status === 409 && apiResult.data && apiResult.data.requiresConfirmation) {
+    setMsg("Syncing with API...");
+    let apiResult = await syncDisputeToBackend(targetId, payload);
+
+    if (
+      !apiResult.offline &&
+      apiResult.status === 409 &&
+      apiResult.data &&
+      apiResult.data.requiresConfirmation
+    ) {
       const confirmed = window.confirm(
         apiResult.data.error || "Proof photo required before approving dispute. Continue anyway?"
       );
@@ -282,22 +384,14 @@ async function fetchOrderFromBackend(orderId) {
         setMsg("Cancelled: proof confirmation declined.");
         return;
       }
-      apiResult = await syncDisputeToBackend(targetId, {
-        decision,
-        fault,
-        allowWithoutProof: true,
-        orderSnapshot: activeOrder
-      });
+      payload.allowWithoutProof = true;
+      apiResult = await syncDisputeToBackend(targetId, payload);
     }
 
     if (apiResult.ok && apiResult.data && apiResult.data.order) {
       activeOrder = apiResult.data.order;
-      const store = findOrdersStore();
-      const idx = store.list.findIndex((o) => String(o.orderId || o.id || "") === targetId);
-      if (idx !== -1) {
-        store.list[idx] = activeOrder;
-        localStorage.setItem(activeKey || store.key, JSON.stringify(store.list));
-      }
+      syncOrderIntoCaches(activeOrder, activeKey);
+      await flushPendingSyncs();
       setMsg(`Saved to API: ${decision} (${fault})`);
       window.renderDisputePreview(activeOrder);
       return;
@@ -308,11 +402,15 @@ async function fetchOrderFromBackend(orderId) {
       return;
     }
 
-    // Offline fallback to localStorage
     applyLocalFallback(decision, fault, proofImg);
-    setMsg(`Saved offline (localStorage): ${decision} (${fault})`);
+    queuePendingSyncs(targetId, payload);
+    setMsg(`Queued offline (will sync when online): ${decision} (${fault})`);
     window.renderDisputePreview(activeOrder);
   }
+
+  window.addEventListener("online", () => {
+    flushPendingSyncs().catch(() => {});
+  });
 
   loadBtn?.addEventListener("click", () => loadById(orderInput.value));
   orderInput?.addEventListener("keydown", (e) => {

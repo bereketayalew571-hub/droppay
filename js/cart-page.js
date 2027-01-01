@@ -1,6 +1,14 @@
 (function () {
   const CONFIG_KEY = "droppay_config";
 
+  const isLocal =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  const API_BASE_URL = String(
+    window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+  ).replace(/\/+$/, "");
+
   const countEl = document.getElementById("cartCount");
   const itemsWrap = document.getElementById("cartItemsWrap");
   const subtotalEl = document.getElementById("cartSubtotal");
@@ -19,6 +27,7 @@
   const submitBtn = document.getElementById("checkoutSubmitBtn");
 
   let isSubmittingCheckout = false;
+  let remoteConfig = null;
 
   function escapeHtml(str) {
     return String(str || "")
@@ -37,10 +46,32 @@
       stored = {};
     }
     const fallback = window.DROPPAY_CONFIG || { deliveryFee: 150, currency: "ETB" };
-    const merged = { ...fallback, ...stored };
-    merged.deliveryFee = Math.max(0, Math.round(Number(merged.deliveryFee || 0)));
+    const merged = { ...fallback, ...stored, ...(remoteConfig || {}) };
+    merged.deliveryFee = Math.max(0, Math.round(Number(merged.deliveryFee ?? 150)));
     merged.currency = merged.currency || "ETB";
     return merged;
+  }
+
+  async function syncConfigFromBackend() {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/config`);
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      const cfg = data && data.config ? data.config : data;
+      if (cfg && typeof cfg === "object" && cfg.deliveryFee !== undefined) {
+        remoteConfig = {
+          ...cfg,
+          deliveryFee: Math.max(0, Math.round(Number(cfg.deliveryFee)))
+        };
+        window.DROPPAY_CONFIG = { ...(window.DROPPAY_CONFIG || {}), ...remoteConfig };
+        try {
+          localStorage.setItem(CONFIG_KEY, JSON.stringify(window.DROPPAY_CONFIG));
+        } catch (_) {}
+        renderCart();
+      }
+    } catch (_) {
+      // Keep local/fallback config when offline
+    }
   }
 
   function normalizePhone(raw) {
@@ -109,10 +140,13 @@
       return;
     }
 
-    if (submitBtn) submitBtn.disabled = !isSubmittingCheckout ? false : true;
+    if (submitBtn) submitBtn.disabled = Boolean(isSubmittingCheckout);
 
     const subtotal = items.reduce(
-      (sum, it) => sum + Math.max(0, Number(it.unitPrice || 0)) * Math.max(1, Number(it.quantity || 1)),
+      (sum, it) =>
+        sum +
+        Math.max(0, Number(it.unitPrice || 0)) *
+          Math.max(1, Number(it.quantity || 1)),
       0
     );
     const deliveryFee = config.deliveryFee;
@@ -199,7 +233,10 @@
       if (!check.valid) return;
 
       const cartApi = window.DropPayCart;
-      if (!cartApi) return;
+      if (!cartApi) {
+        if (globalErr) globalErr.textContent = "Cart service is unavailable.";
+        return;
+      }
 
       isSubmittingCheckout = true;
       const prevBtnText = submitBtn ? submitBtn.textContent : "";
@@ -209,25 +246,32 @@
       }
 
       try {
+        await syncConfigFromBackend();
+
         const result = cartApi.checkoutCart({
           customerName: check.nameVal,
           customerPhone: check.phoneVal,
           customerAddress: check.addrVal
         });
 
-        if (!result.ok) {
-          if (globalErr) globalErr.textContent = result.error || "Checkout failed.";
+        if (!result || !result.ok) {
+          if (globalErr) globalErr.textContent = (result && result.error) || "Checkout failed.";
           return;
         }
 
         const orders = Array.isArray(result.orders) ? result.orders : [];
-        const batchSeed = result.batchId || orders[0]?.orderId || "batch";
+        const batchSeed = result.batchId || (orders[0] && orders[0].orderId) || "batch";
         const syncedOrders = [];
+        const rejectedErrors = [];
 
         for (let i = 0; i < orders.length; i += 1) {
           const item = orders[i];
           const clientOrderId = item.clientOrderId || `${batchSeed}_item_${i + 1}`;
-          const draft = { ...item, clientOrderId };
+          const draft = {
+            ...item,
+            clientOrderId,
+            deliveryFee: getConfig().deliveryFee
+          };
 
           if (typeof window.DropPaySubmitOrder === "function") {
             const subRes = await window.DropPaySubmitOrder(draft);
@@ -235,17 +279,31 @@
               syncedOrders.push(subRes.order);
               continue;
             }
-            if (subRes && !subRes.ok && !subRes.queued && subRes.status && subRes.status < 500 && subRes.status !== 408 && subRes.status !== 429) {
-              if (globalErr) globalErr.textContent = subRes.error || "Order rejected by server.";
-              return;
+            if (
+              subRes &&
+              !subRes.ok &&
+              !subRes.queued &&
+              subRes.status &&
+              subRes.status < 500 &&
+              subRes.status !== 408 &&
+              subRes.status !== 429
+            ) {
+              rejectedErrors.push(subRes.error || "Order rejected by server.");
+              continue;
             }
           }
           syncedOrders.push({ ...draft, pendingSync: true });
         }
 
+        if (rejectedErrors.length && !syncedOrders.length) {
+          if (globalErr) globalErr.textContent = rejectedErrors[0];
+          return;
+        }
+
         const firstOrder = syncedOrders[0] || orders[0];
-        if (firstOrder) {
-          window.location.href = `order.html?id=${encodeURIComponent(firstOrder.orderId)}`;
+        const targetId = firstOrder && (firstOrder.orderId || firstOrder.id);
+        if (targetId) {
+          window.location.href = `order.html?id=${encodeURIComponent(targetId)}`;
         } else {
           window.location.href = "track.html";
         }
@@ -261,4 +319,5 @@
 
   window.addEventListener("droppay:cart-updated", renderCart);
   renderCart();
+  syncConfigFromBackend();
 })();

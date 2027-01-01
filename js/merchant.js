@@ -1,10 +1,12 @@
 (function () {
-  const DROPPAY_API_BASE =
-  window.DROPPAY_API_BASE ||
-  (window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1"
-    ? "http://localhost:4000"
-    : "");
+  const isLocal =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  const DROPPAY_API_BASE = String(
+    window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+  ).replace(/\/+$/, "");
+
   const SESSION_KEY = "droppay_merchant_session";
   const MERCHANTS_KEY = "droppay_merchants";
   const PRODUCTS_KEY = "droppay_products";
@@ -13,12 +15,21 @@
   const CONFIG_KEY = "droppay_config";
   const PASSWORD_RESETS_KEY = "droppay_password_resets";
   const MAX_PRODUCT_PHOTOS = 6;
+  const COMPLETED_STATUSES = ["Delivered", "Cancelled"];
+
+  const state = {
+    merchant: null,
+    products: [],
+    orders: [],
+    riders: [],
+    config: { deliveryFee: 150, currency: "ETB" },
+    lastError: ""
+  };
 
   const loginSection = document.getElementById("loginSection");
   const dashboardSection = document.getElementById("dashboardSection");
   const logoutBtn = document.getElementById("logoutBtn");
 
-  // Auth tabs & forms
   const authHeading = document.getElementById("authHeading");
   const authSubtitle = document.getElementById("authSubtitle");
   const loginForm = document.getElementById("loginForm");
@@ -27,7 +38,6 @@
   const loginError = document.getElementById("loginError");
   const togglePasswordBtn = document.getElementById("togglePasswordBtn");
 
-  // Forgot password elements
   const forgotPasswordBtn = document.getElementById("forgotPasswordBtn");
   const forgotPasswordBox = document.getElementById("forgotPasswordBox");
   const forgotEmail = document.getElementById("forgotEmail");
@@ -48,7 +58,6 @@
   const registerMessage = document.getElementById("registerMessage");
   const toggleRegPasswordBtn = document.getElementById("toggleRegPasswordBtn");
 
-  // Dashboard elements
   const merchantNameTitle = document.getElementById("merchantNameTitle");
   const statTotalProducts = document.getElementById("statTotalProducts");
   const statInStock = document.getElementById("statInStock");
@@ -66,7 +75,6 @@
   const prodStock = document.getElementById("prodStock");
   const prodColors = document.getElementById("prodColors");
 
-  // File upload + compressed multi-photo preview elements
   const prodImageFile = document.getElementById("prodImageFile");
   const prodImageData = document.getElementById("prodImageData");
   const prodImagesData = document.getElementById("prodImagesData");
@@ -82,7 +90,6 @@
   const ordersBody = document.getElementById("merchantOrdersBody");
   const merchantOrderFilter = document.getElementById("merchantOrderFilter");
 
-  // Account, Payout & Password Change elements
   const payoutForm = document.getElementById("payoutForm");
   const pendingEditBanner = document.getElementById("pendingEditBanner");
   const profileStoreName = document.getElementById("profileStoreName");
@@ -101,9 +108,6 @@
   const passwordChangeMsg = document.getElementById("passwordChangeMsg");
   const mustChangePasswordBanner = document.getElementById("mustChangePasswordBanner");
 
-  const COMPLETED_STATUSES = ["Delivered", "Cancelled"];
-
-  // Draft gallery state: [{ src: string, color: string }]
   let draftMedia = [];
 
   function escapeHtml(str) {
@@ -126,51 +130,121 @@
     }
   }
 
-  function getMerchants() {
-    const stored = readJson(MERCHANTS_KEY, null);
-    if (Array.isArray(stored) && stored.length) return stored;
-    return window.DROPPAY_MERCHANTS || [];
+  function writeJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) {}
   }
 
-  function saveMerchants(list) {
-    localStorage.setItem(MERCHANTS_KEY, JSON.stringify(list));
-    window.DROPPAY_MERCHANTS = list;
-  }
-
-  function getPasswordResets() {
-    const list = readJson(PASSWORD_RESETS_KEY, []);
-    return Array.isArray(list) ? list : [];
-  }
-
-  function savePasswordResets(list) {
-    localStorage.setItem(PASSWORD_RESETS_KEY, JSON.stringify(list));
-  }
-
-  function getRidersMap() {
-    const list = readJson(RIDERS_KEY, []);
-    return new Map((Array.isArray(list) ? list : []).map((r) => [r.id, r]));
+  function normalizeList(payload, keys) {
+    if (Array.isArray(payload)) return payload;
+    for (const k of keys) {
+      if (payload && Array.isArray(payload[k])) return payload[k];
+    }
+    return [];
   }
 
   function isValidEtPhone(phone) {
     return /^(09|07)\d{8}$/.test(String(phone || "").trim());
   }
 
-  function getProducts() {
-    return readJson(PRODUCTS_KEY, []);
+  function getMerchantToken() {
+    if (typeof window.getDropPaySessionToken === "function") {
+      return String(window.getDropPaySessionToken("merchant") || "").trim();
+    }
+    return String(
+      localStorage.getItem("droppay_merchant_token") ||
+        sessionStorage.getItem("droppay_merchant_token") ||
+        ""
+    ).trim();
   }
 
-  function saveProducts(list) {
-    localStorage.setItem(PRODUCTS_KEY, JSON.stringify(list));
-    window.DROPPAY_PRODUCTS = list;
+  function setMerchantSession(payload) {
+    const token = String((payload && payload.token) || "").trim();
+    if (token) {
+      if (typeof window.setDropPaySessionToken === "function") {
+        window.setDropPaySessionToken("merchant", token, true);
+      } else {
+        localStorage.setItem("droppay_merchant_token", token);
+      }
+    }
+    const merchantObj = (payload && payload.merchant) || payload || null;
+    if (merchantObj && merchantObj.id) {
+      state.merchant = merchantObj;
+      writeJson(SESSION_KEY, merchantObj);
+    }
+  }
+
+  function clearMerchantSession() {
+    if (typeof window.clearDropPayAuth === "function") {
+      window.clearDropPayAuth("merchant");
+    } else {
+      localStorage.removeItem("droppay_merchant_token");
+      sessionStorage.removeItem("droppay_merchant_token");
+    }
+    localStorage.removeItem(SESSION_KEY);
+    state.merchant = null;
+  }
+
+  async function apiRequest(path, options = {}) {
+    const token = getMerchantToken();
+    const headers = {
+      ...(options.body !== undefined && !(options.body instanceof FormData)
+        ? { "Content-Type": "application/json" }
+        : {}),
+      ...(options.headers || {})
+    };
+    if (token && !headers.Authorization) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const res = await fetch(`${DROPPAY_API_BASE}${path}`, {
+      ...options,
+      headers
+    });
+
+    if (res.status === 401) {
+      clearMerchantSession();
+      window.dispatchEvent(
+        new CustomEvent("droppay:unauthorized", { detail: { role: "merchant" } })
+      );
+      throw new Error("Session expired. Please sign in again.");
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || data.message || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  function getActiveMerchant() {
+    if (state.merchant) return state.merchant;
+    const cached = readJson(SESSION_KEY, null);
+    if (cached && cached.id) {
+      state.merchant = cached;
+      return cached;
+    }
+    return null;
+  }
+
+  function getProducts() {
+    return Array.isArray(state.products) ? state.products : [];
   }
 
   function getOrders() {
-    return readJson(ORDERS_KEY, []);
+    return Array.isArray(state.orders) ? state.orders : [];
+  }
+
+  function getRidersMap() {
+    const list = Array.isArray(state.riders) ? state.riders : [];
+    return new Map(list.map((r) => [r.id, r]));
   }
 
   function getDefaultDeliveryFee() {
-    const cfg = readJson(CONFIG_KEY, null);
-    const fee = Number(cfg?.deliveryFee ?? window.DROPPAY_CONFIG?.deliveryFee ?? 150);
+    const fee = Number(
+      state.config?.deliveryFee ?? window.DROPPAY_CONFIG?.deliveryFee ?? 150
+    );
     return Number.isFinite(fee) && fee >= 0 ? fee : 0;
   }
 
@@ -192,36 +266,57 @@
     return Math.max(0, total - fee);
   }
 
-  function getActiveMerchant() {
-    const session = readJson(SESSION_KEY, null);
-    if (!session) return null;
-    const latest = getMerchants().find((m) => m.id === session.id);
-    return latest ? { ...session, ...latest } : session;
-  }
-
   function filterMerchantOrders(orders) {
     const mode = merchantOrderFilter ? merchantOrderFilter.value : "active";
     if (mode === "history") {
-      return orders.filter((o) => COMPLETED_STATUSES.includes(o.status || "Pending Confirmation"));
+      return orders.filter((o) =>
+        COMPLETED_STATUSES.includes(o.status || "Pending Confirmation")
+      );
     }
-    if (mode === "all") {
-      return orders;
-    }
-    return orders.filter((o) => !COMPLETED_STATUSES.includes(o.status || "Pending Confirmation"));
+    if (mode === "all") return orders;
+    return orders.filter(
+      (o) => !COMPLETED_STATUSES.includes(o.status || "Pending Confirmation")
+    );
   }
 
-  function appendMerchantHistory(order, merchantName, statusLabel, note) {
-    const prev = Array.isArray(order.statusHistory) ? order.statusHistory : [];
-    return [
-      ...prev,
-      {
-        status: statusLabel,
-        by: merchantName,
-        role: "merchant",
-        note: note || "",
-        at: new Date().toISOString()
+  async function syncMerchantData() {
+    if (!getMerchantToken()) return;
+    state.lastError = "";
+
+    const [meRes, prodRes, ordRes, cfgRes, ridersRes] = await Promise.allSettled([
+      apiRequest("/api/auth/merchant/me"),
+      apiRequest("/api/merchant/products"),
+      apiRequest("/api/merchant/orders"),
+      fetch(`${DROPPAY_API_BASE}/api/config`).then((r) => (r.ok ? r.json() : null)),
+      apiRequest("/api/merchant/riders")
+    ]);
+
+    if (meRes.status === "fulfilled" && meRes.value) {
+      const m = meRes.value.merchant || meRes.value;
+      if (m && m.id) {
+        state.merchant = m;
+        writeJson(SESSION_KEY, m);
       }
-    ];
+    }
+    if (prodRes.status === "fulfilled") {
+      state.products = normalizeList(prodRes.value, ["products", "data", "items"]);
+      window.DROPPAY_PRODUCTS = state.products;
+      writeJson(PRODUCTS_KEY, state.products);
+    }
+    if (ordRes.status === "fulfilled") {
+      state.orders = normalizeList(ordRes.value, ["orders", "data", "items"]);
+      window.DROPPAY_ORDERS = state.orders;
+      writeJson(ORDERS_KEY, state.orders);
+    }
+    if (cfgRes.status === "fulfilled" && cfgRes.value) {
+      const cfg = cfgRes.value.config || cfgRes.value;
+      state.config = { ...state.config, ...cfg };
+      writeJson(CONFIG_KEY, state.config);
+    }
+    if (ridersRes.status === "fulfilled") {
+      state.riders = normalizeList(ridersRes.value, ["riders", "data", "items"]);
+      writeJson(RIDERS_KEY, state.riders);
+    }
   }
 
   function openPhotoLightbox(src, title) {
@@ -275,23 +370,10 @@
           <div style="border:1px solid #e2e8f0; border-radius:8px; padding:6px; background:#fff; display:flex; flex-direction:column; gap:6px;">
             <div style="position:relative;">
               <img src="${escapeHtml(item.src)}" alt="Photo ${idx + 1}" style="width:100%; height:84px; object-fit:cover; border-radius:6px;" />
-              <button
-                type="button"
-                class="btn-remove-media"
-                data-index="${idx}"
-                title="Remove photo"
-                style="position:absolute; top:4px; right:4px; background:rgba(15,23,42,0.75); color:#fff; border:none; border-radius:6px; padding:2px 6px; font-size:0.75rem; cursor:pointer;"
-              >×</button>
+              <button type="button" class="btn-remove-media" data-index="${idx}" title="Remove photo" style="position:absolute; top:4px; right:4px; background:rgba(15,23,42,0.75); color:#fff; border:none; border-radius:6px; padding:2px 6px; font-size:0.75rem; cursor:pointer;">×</button>
             </div>
             <span class="muted-label" style="font-size:0.72rem;">${idx === 0 ? "Cover" : `Photo ${idx + 1}`}</span>
-            <input
-              type="text"
-              class="media-color-input"
-              data-index="${idx}"
-              value="${escapeHtml(item.color || "")}"
-              placeholder="Color tag (opt.)"
-              style="padding:4px 6px; font-size:0.76rem;"
-            />
+            <input type="text" class="media-color-input" data-index="${idx}" value="${escapeHtml(item.color || "")}" placeholder="Color tag (opt.)" style="padding:4px 6px; font-size:0.76rem;" />
           </div>
         `
         )
@@ -315,19 +397,17 @@
       return;
     }
 
-    const rawImages = Array.isArray(product.images) && product.images.length
-      ? product.images.slice(0, MAX_PRODUCT_PHOTOS)
-      : product.image
-        ? [product.image]
-        : [];
+    const rawImages =
+      Array.isArray(product.images) && product.images.length
+        ? product.images.slice(0, MAX_PRODUCT_PHOTOS)
+        : product.image
+          ? [product.image]
+          : [];
 
     const variants = Array.isArray(product.variants) ? product.variants : [];
     draftMedia = rawImages.map((src, idx) => {
       const matchedVar = variants.find((v) => Number(v.imageIndex) === idx);
-      return {
-        src,
-        color: matchedVar?.color || ""
-      };
+      return { src, color: matchedVar?.color || "" };
     });
 
     if (prodImageFile) prodImageFile.value = "";
@@ -364,7 +444,6 @@
     prodImageFile.addEventListener("change", async () => {
       const files = Array.from(prodImageFile.files || []);
       if (!files.length) return;
-
       const validFiles = files.filter((f) => f.type.startsWith("image/"));
       if (!validFiles.length) {
         alert("Please select valid image files.");
@@ -374,7 +453,7 @@
 
       const remainingSlots = MAX_PRODUCT_PHOTOS - draftMedia.length;
       if (remainingSlots <= 0) {
-        alert(`Maximum of ${MAX_PRODUCT_PHOTOS} photos reached. Remove one to add another.`);
+        alert(`Maximum of ${MAX_PRODUCT_PHOTOS} photos reached.`);
         prodImageFile.value = "";
         return;
       }
@@ -388,10 +467,10 @@
           selectedFiles.map((f) => compressImageFile(f, 700, 0.72))
         );
         compressedList.forEach((src) => draftMedia.push({ src, color: "" }));
-
-        const note = skippedCount > 0
-          ? `Added ${selectedFiles.length} photo(s) (limit ${MAX_PRODUCT_PHOTOS}; ${skippedCount} skipped).`
-          : undefined;
+        const note =
+          skippedCount > 0
+            ? `Added ${selectedFiles.length} photo(s) (limit ${MAX_PRODUCT_PHOTOS}; ${skippedCount} skipped).`
+            : undefined;
         prodImageFile.value = "";
         syncDraftMediaInputs(note);
       } catch (err) {
@@ -422,12 +501,10 @@
   }
 
   if (clearProdImagesBtn) {
-    clearProdImagesBtn.addEventListener("click", () => {
-      setDraftMediaFromProduct(null);
-    });
+    clearProdImagesBtn.addEventListener("click", () => setDraftMediaFromProduct(null));
   }
 
-  // Auth tabs (Sign In / Create Account)
+  // Auth tabs
   document.querySelectorAll(".auth-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       const mode = btn.getAttribute("data-auth");
@@ -447,7 +524,6 @@
         forgotPasswordBox.classList.add("is-hidden");
         forgotPasswordBox.style.display = "none";
       }
-
       if (authHeading) {
         authHeading.textContent = isRegister ? "Create Merchant Account" : "Merchant Sign In";
       }
@@ -464,7 +540,7 @@
     });
   });
 
-  // Forgot password toggle & submit
+  // Forgot password
   if (forgotPasswordBtn && forgotPasswordBox) {
     forgotPasswordBtn.addEventListener("click", () => {
       if (forgotEmail && loginEmail && !forgotEmail.value) {
@@ -487,7 +563,7 @@
   }
 
   if (forgotSubmitBtn) {
-    forgotSubmitBtn.addEventListener("click", () => {
+    forgotSubmitBtn.addEventListener("click", async () => {
       const email = (forgotEmail ? forgotEmail.value : "").trim().toLowerCase();
       const phone = (forgotPhone ? forgotPhone.value : "").trim();
       if (!forgotMessage) return;
@@ -502,26 +578,18 @@
         return;
       }
 
-      const resets = getPasswordResets();
-      const duplicate = resets.some((r) => r.email === email && r.status === "pending");
-      if (!duplicate) {
-        const matched = getMerchants().find(
-          (m) => String(m.email || "").toLowerCase() === email
-        );
-        resets.unshift({
-          id: "rst_" + Date.now(),
-          merchantId: matched ? matched.id : null,
-          email,
-          phone,
-          status: "pending",
-          requestedAt: new Date().toISOString()
+      try {
+        await apiRequest("/api/auth/merchant/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ email, phone })
         });
-        savePasswordResets(resets);
+        forgotMessage.style.color = "#0f766e";
+        forgotMessage.textContent =
+          "Reset request submitted. Admin will verify your account and issue a one-time reset.";
+      } catch (err) {
+        forgotMessage.style.color = "#b91c1c";
+        forgotMessage.textContent = err.message || "Failed to submit reset request.";
       }
-
-      forgotMessage.style.color = "#0f766e";
-      forgotMessage.textContent =
-        "Reset request submitted. Admin will verify your account and issue a one-time reset.";
     });
   }
 
@@ -542,119 +610,111 @@
     });
   }
 
-  // Login
+  // Login via Backend API
   if (loginForm) {
-    loginForm.addEventListener("submit", (e) => {
+    loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = loginEmail.value.trim().toLowerCase();
       const pass = loginPassword.value;
-      const merchants = getMerchants();
+      if (loginError) loginError.textContent = "";
 
-      const match = merchants.find(
-        (m) => m.email.toLowerCase() === email && m.password === pass
-      );
+      const submitBtn = loginForm.querySelector("button[type='submit']");
+      if (submitBtn) submitBtn.disabled = true;
 
-      if (!match) {
-        loginError.textContent = "Invalid email or password.";
-        return;
+      try {
+        const res = await fetch(`${DROPPAY_API_BASE}/api/auth/merchant/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password: pass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) {
+          throw new Error(data.error || "Invalid email or password.");
+        }
+        setMerchantSession(data);
+        loginPassword.value = "";
+        await renderApp();
+      } catch (err) {
+        if (loginError) loginError.textContent = err.message || "Invalid email or password.";
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
-
-      const status = match.status || "active";
-      if (status === "pending") {
-        loginError.textContent = "Your account is pending admin approval.";
-        return;
-      }
-      if (status === "suspended") {
-        loginError.textContent = "Your account is currently suspended. Contact Admin.";
-        return;
-      }
-
-      loginError.textContent = "";
-      localStorage.setItem(SESSION_KEY, JSON.stringify(match));
-      renderApp();
     });
   }
 
-  // Register new Merchant
+  // Register via Backend API
   if (registerForm) {
-    registerForm.addEventListener("submit", (e) => {
+    registerForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      registerMessage.style.color = "";
+      if (registerMessage) registerMessage.style.color = "";
 
       const name = regStoreName.value.trim();
       const email = regEmail.value.trim().toLowerCase();
       const phone = regPhone.value.trim();
       const password = regPassword.value;
-
       const payoutMethod = regPayoutMethod ? regPayoutMethod.value : "Bank Transfer";
       const bankName = regBankName ? regBankName.value.trim() : "";
       const accountName = regAccountName ? regAccountName.value.trim() : "";
       const accountNumber = regAccountNumber ? regAccountNumber.value.trim() : "";
 
       if (!name || !email || !phone || !password || !bankName || !accountName || !accountNumber) {
-        registerMessage.textContent = "Please fill in all store and payout account fields.";
+        if (registerMessage) registerMessage.textContent = "Please fill in all store and payout account fields.";
         return;
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        registerMessage.textContent = "Please enter a valid email address.";
+        if (registerMessage) registerMessage.textContent = "Please enter a valid email address.";
         return;
       }
       if (!isValidEtPhone(phone)) {
-        registerMessage.textContent = "Phone must start with 09 or 07 and have 10 digits.";
+        if (registerMessage) registerMessage.textContent = "Phone must start with 09 or 07 and have 10 digits.";
         return;
       }
       if (password.length < 6) {
-        registerMessage.textContent = "Password must be at least 6 characters.";
+        if (registerMessage) registerMessage.textContent = "Password must be at least 6 characters.";
         return;
       }
 
-      const merchants = getMerchants();
-      if (merchants.some((m) => m.email.toLowerCase() === email)) {
-        registerMessage.textContent = "An account with this email already exists.";
-        return;
+      try {
+        await apiRequest("/api/auth/merchant/register", {
+          method: "POST",
+          body: JSON.stringify({
+            name,
+            email,
+            phone,
+            password,
+            payoutAccount: { method: payoutMethod, bankName, accountName, accountNumber }
+          })
+        });
+        registerForm.reset();
+        if (registerMessage) {
+          registerMessage.style.color = "#0f766e";
+          registerMessage.textContent =
+            "Account & payout details submitted! Status: Pending Admin Approval.";
+        }
+      } catch (err) {
+        if (registerMessage) {
+          registerMessage.style.color = "#b91c1c";
+          registerMessage.textContent = err.message || "Registration failed.";
+        }
       }
-
-      const newMerchant = {
-        id: "merch_" + Date.now(),
-        name,
-        email,
-        phone,
-        password,
-        status: "pending",
-        payoutAccount: {
-          method: payoutMethod,
-          bankName,
-          accountName,
-          accountNumber
-        },
-        createdAt: new Date().toISOString()
-      };
-
-      merchants.push(newMerchant);
-      saveMerchants(merchants);
-
-      registerForm.reset();
-      registerMessage.style.color = "#0f766e";
-      registerMessage.textContent =
-        "Account & payout details submitted! Status: Pending Admin Approval.";
     });
   }
 
   // Save Store Profile
   if (payoutForm) {
-    payoutForm.addEventListener("submit", (e) => {
+    payoutForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const merchant = getActiveMerchant();
       if (!merchant) return;
-
       if (payoutStatusMsg) payoutStatusMsg.style.color = "";
 
       const nextName = profileStoreName ? profileStoreName.value.trim() : merchant.name;
       const nextEmail = profileEmail
         ? profileEmail.value.trim().toLowerCase()
         : String(merchant.email || "").toLowerCase();
-      const nextPhone = profilePhone ? profilePhone.value.trim() : String(merchant.phone || "").trim();
-
+      const nextPhone = profilePhone
+        ? profilePhone.value.trim()
+        : String(merchant.phone || "").trim();
       const method = payMethod ? payMethod.value : "Bank Transfer";
       const bankName = payBankName ? payBankName.value.trim() : "";
       const accountName = payAccountName ? payAccountName.value.trim() : "";
@@ -664,104 +724,95 @@
         if (payoutStatusMsg) payoutStatusMsg.textContent = "Please complete all store and payout fields.";
         return;
       }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
-        if (payoutStatusMsg) payoutStatusMsg.textContent = "Please enter a valid email address.";
-        return;
+
+      try {
+        const res = await apiRequest("/api/merchant/profile", {
+          method: "PUT",
+          body: JSON.stringify({
+            name: nextName,
+            email: nextEmail,
+            phone: nextPhone,
+            payoutAccount: { method, bankName, accountName, accountNumber }
+          })
+        });
+        if (res && res.merchant) {
+          state.merchant = res.merchant;
+          writeJson(SESSION_KEY, res.merchant);
+        }
+        if (payoutStatusMsg) {
+          payoutStatusMsg.style.color = "#0f766e";
+          payoutStatusMsg.textContent =
+            res.message || "Profile & payout details updated.";
+        }
+        await syncMerchantData();
+        renderDashboard(getActiveMerchant());
+      } catch (err) {
+        if (payoutStatusMsg) {
+          payoutStatusMsg.style.color = "#b91c1c";
+          payoutStatusMsg.textContent = err.message || "Failed to save profile.";
+        }
       }
-      if (!isValidEtPhone(nextPhone)) {
-        if (payoutStatusMsg) payoutStatusMsg.textContent = "Phone must start with 09 or 07 and have 10 digits.";
-        return;
-      }
-
-      const currentPayout = merchant.payoutAccount || {};
-      const nextPayout = { method, bankName, accountName, accountNumber };
-
-      const accountChanged =
-        nextEmail !== String(merchant.email || "").toLowerCase() ||
-        nextPhone !== String(merchant.phone || "").trim() ||
-        nextPayout.method !== (currentPayout.method || "Bank Transfer") ||
-        nextPayout.bankName !== (currentPayout.bankName || "") ||
-        nextPayout.accountName !== (currentPayout.accountName || "") ||
-        nextPayout.accountNumber !== (currentPayout.accountNumber || "");
-
-      const merchants = getMerchants();
-      const idx = merchants.findIndex((m) => m.id === merchant.id);
-      if (idx === -1) return;
-
-      merchants[idx] = { ...merchants[idx], name: nextName };
-
-      if (accountChanged) {
-        merchants[idx].pendingEditRequest = {
-          status: "pending_admin_approval",
-          submittedAt: new Date().toISOString(),
-          changes: { email: nextEmail, phone: nextPhone, payoutAccount: nextPayout }
-        };
-      }
-
-      saveMerchants(merchants);
-      localStorage.setItem(SESSION_KEY, JSON.stringify(merchants[idx]));
-
-      if (payoutStatusMsg) {
-        payoutStatusMsg.style.color = "#0f766e";
-        payoutStatusMsg.textContent = accountChanged
-          ? "Store name updated! Email, phone & payout changes sent for Admin approval."
-          : "Store name updated.";
-      }
-
-      renderDashboard(merchants[idx]);
     });
   }
 
-  // Change / Update Merchant Password
+  // Change Password
   if (changePasswordForm) {
-    changePasswordForm.addEventListener("submit", (e) => {
+    changePasswordForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const merchant = getActiveMerchant();
       if (!merchant || !passwordChangeMsg) return;
 
       passwordChangeMsg.style.color = "";
-      const currentVal = currentPasswordInput ? currentPasswordInput.value : "";
-      const nextVal = newPasswordInput ? newPasswordInput.value : "";
-      const confirmVal = confirmPasswordInput ? confirmPasswordInput.value : "";
+      const currentPassword = currentPasswordInput ? currentPasswordInput.value : "";
+      const newPassword = newPasswordInput ? newPasswordInput.value : "";
+      const confirmPassword = confirmPasswordInput ? confirmPasswordInput.value : "";
 
-      if (!currentVal || currentVal !== merchant.password) {
-        passwordChangeMsg.textContent = "Current or temporary password is incorrect.";
-        return;
-      }
-      if (nextVal.length < 6) {
-        passwordChangeMsg.textContent = "New password must be at least 6 characters.";
-        return;
-      }
-      if (nextVal !== confirmVal) {
-        passwordChangeMsg.textContent = "New passwords do not match.";
+      if (!currentPassword || newPassword.length < 6 || newPassword !== confirmPassword) {
+        passwordChangeMsg.textContent =
+          "Enter current password, a 6+ char new password, and matching confirmation.";
         return;
       }
 
-      const merchants = getMerchants();
-      const idx = merchants.findIndex((m) => m.id === merchant.id);
-      if (idx === -1) return;
-
-      merchants[idx] = {
-        ...merchants[idx],
-        password: nextVal,
-        mustChangePassword: false,
-        passwordUpdatedAt: new Date().toISOString()
-      };
-
-      saveMerchants(merchants);
-      localStorage.setItem(SESSION_KEY, JSON.stringify(merchants[idx]));
-      changePasswordForm.reset();
-
-      passwordChangeMsg.style.color = "#0f766e";
-      passwordChangeMsg.textContent = "Password updated.";
-      renderDashboard(merchants[idx]);
+      try {
+        await apiRequest("/api/auth/merchant/change-password", {
+          method: "POST",
+          body: JSON.stringify({ currentPassword, newPassword })
+        });
+        changePasswordForm.reset();
+        passwordChangeMsg.style.color = "#0f766e";
+        passwordChangeMsg.textContent = "Password updated.";
+        await syncMerchantData();
+        renderDashboard(getActiveMerchant());
+      } catch (err) {
+        passwordChangeMsg.style.color = "#b91c1c";
+        passwordChangeMsg.textContent = err.message || "Failed to update password.";
+      }
     });
   }
 
   // Logout
-  logoutBtn.addEventListener("click", () => {
-    localStorage.removeItem(SESSION_KEY);
-    renderApp();
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      const token = getMerchantToken();
+      if (token) {
+        try {
+          await fetch(`${DROPPAY_API_BASE}/api/auth/merchant/logout`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` }
+          });
+        } catch (_) {}
+      }
+      clearMerchantSession();
+      await renderApp();
+    });
+  }
+
+  window.addEventListener("droppay:unauthorized", (e) => {
+    if (e?.detail?.role === "merchant") {
+      clearMerchantSession();
+      if (loginError) loginError.textContent = "Session expired. Please sign in again.";
+      renderApp();
+    }
   });
 
   // Tabs
@@ -796,207 +847,210 @@
   }
 
   function resetProductForm() {
+    if (!productForm) return;
     productForm.reset();
-    editProductId.value = "";
-    formHeading.textContent = "Add New Product";
-    cancelEditBtn.classList.add("is-hidden");
-    cancelEditBtn.style.display = "none";
+    if (editProductId) editProductId.value = "";
+    if (formHeading) formHeading.textContent = "Add New Product";
+    if (cancelEditBtn) {
+      cancelEditBtn.classList.add("is-hidden");
+      cancelEditBtn.style.display = "none";
+    }
     setDraftMediaFromProduct(null);
   }
 
-  cancelEditBtn.addEventListener("click", resetProductForm);
+  if (cancelEditBtn) {
+    cancelEditBtn.addEventListener("click", resetProductForm);
+  }
 
-  // Save (Add or Edit) Product with 1..6 photos & optional color variants
-  productForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const merchant = getActiveMerchant();
-    if (!merchant) return;
+  // Save (Add or Edit) Product via Backend API
+  if (productForm) {
+    productForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const merchant = getActiveMerchant();
+      if (!merchant) return;
 
-    const name = prodName.value.trim();
-    const brand = prodBrand.value.trim();
-    const price = Number(prodPrice.value);
-    const images = draftMedia.slice(0, MAX_PRODUCT_PHOTOS).map((m) => m.src).filter(Boolean);
+      const name = prodName.value.trim();
+      const brand = prodBrand.value.trim();
+      const price = Number(prodPrice.value);
+      const images = draftMedia.slice(0, MAX_PRODUCT_PHOTOS).map((m) => m.src).filter(Boolean);
 
-    if (!name || !brand || !Number.isFinite(price) || price <= 0) {
-      alert("Please fill in product name, brand, and a valid price.");
-      return;
-    }
-
-    if (!images.length) {
-      alert("Please upload at least 1 product photo.");
-      return;
-    }
-
-    const sizes = prodSizes.value
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    const typedColors = prodColors
-      ? prodColors.value
-          .split(",")
-          .map((c) => c.trim())
-          .filter(Boolean)
-      : [];
-
-    const taggedColors = draftMedia
-      .slice(0, MAX_PRODUCT_PHOTOS)
-      .map((m) => (m.color || "").trim())
-      .filter(Boolean);
-
-    const colors = Array.from(new Set([...typedColors, ...taggedColors]));
-
-    const variants = colors.map((color) => {
-      const lower = color.toLowerCase();
-      const matchedIdx = draftMedia.findIndex(
-        (m) => (m.color || "").trim().toLowerCase() === lower
-      );
-      return {
-        color,
-        imageIndex: matchedIdx >= 0 ? matchedIdx : 0,
-        inStock: prodStock.value === "true"
-      };
-    });
-
-    const list = getProducts();
-    const editingId = editProductId.value;
-
-    const payload = {
-      merchantId: merchant.id,
-      category: prodCategory.value,
-      name,
-      brand,
-      price,
-      sizes: sizes.length ? sizes : ["M"],
-      colors,
-      variants,
-      inStock: prodStock.value === "true",
-      image: images[0],
-      images
-    };
-
-    try {
-      if (editingId) {
-        const idx = list.findIndex(
-          (p) => p.id === editingId && p.merchantId === merchant.id
-        );
-        if (idx !== -1) {
-          list[idx] = { ...list[idx], ...payload };
-        }
-      } else {
-        list.unshift({
-          id: "p_" + Date.now(),
-          ...payload
-        });
+      if (!name || !brand || !Number.isFinite(price) || price <= 0) {
+        alert("Please fill in product name, brand, and a valid price.");
+        return;
+      }
+      if (!images.length) {
+        alert("Please upload at least 1 product photo.");
+        return;
       }
 
-      saveProducts(list);
-      resetProductForm();
-      renderDashboard(merchant);
-    } catch (_) {
-      alert("Storage limit reached. Remove extra photos or delete unused items.");
-    }
-  });
+      const sizes = prodSizes.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const typedColors = prodColors
+        ? prodColors.value.split(",").map((c) => c.trim()).filter(Boolean)
+        : [];
+      const taggedColors = draftMedia
+        .slice(0, MAX_PRODUCT_PHOTOS)
+        .map((m) => (m.color || "").trim())
+        .filter(Boolean);
+      const colors = Array.from(new Set([...typedColors, ...taggedColors]));
+
+      const variants = colors.map((color) => {
+        const lower = color.toLowerCase();
+        const matchedIdx = draftMedia.findIndex(
+          (m) => (m.color || "").trim().toLowerCase() === lower
+        );
+        return {
+          color,
+          imageIndex: matchedIdx >= 0 ? matchedIdx : 0,
+          inStock: prodStock.value === "true"
+        };
+      });
+
+      const payload = {
+        merchantId: merchant.id,
+        category: prodCategory.value,
+        name,
+        brand,
+        price,
+        sizes: sizes.length ? sizes : ["M"],
+        colors,
+        variants,
+        inStock: prodStock.value === "true",
+        image: images[0],
+        images
+      };
+
+      const editingId = editProductId ? editProductId.value : "";
+
+      try {
+        if (editingId) {
+          await apiRequest(`/api/merchant/products/${encodeURIComponent(editingId)}`, {
+            method: "PUT",
+            body: JSON.stringify(payload)
+          });
+        } else {
+          await apiRequest("/api/merchant/products", {
+            method: "POST",
+            body: JSON.stringify(payload)
+          });
+        }
+        resetProductForm();
+        await syncMerchantData();
+        renderDashboard(getActiveMerchant());
+      } catch (err) {
+        alert(err.message || "Failed to save product.");
+      }
+    });
+  }
 
   // Edit / Delete actions
-  productsBody.addEventListener("click", (e) => {
-    const merchant = getActiveMerchant();
-    if (!merchant) return;
+  if (productsBody) {
+    productsBody.addEventListener("click", async (e) => {
+      const merchant = getActiveMerchant();
+      if (!merchant) return;
 
-    const editBtn = e.target.closest(".btn-edit-prod");
-    const delBtn = e.target.closest(".btn-del-prod");
+      const editBtn = e.target.closest(".btn-edit-prod");
+      const delBtn = e.target.closest(".btn-del-prod");
 
-    if (editBtn) {
-      const id = editBtn.getAttribute("data-id");
-      const item = getProducts().find(
-        (p) => p.id === id && p.merchantId === merchant.id
-      );
-      if (!item) return;
+      if (editBtn) {
+        const id = editBtn.getAttribute("data-id");
+        const item = getProducts().find((p) => String(p.id) === String(id));
+        if (!item) return;
 
-      editProductId.value = item.id;
-      prodCategory.value = item.category;
-      prodName.value = item.name;
-      prodBrand.value = item.brand;
-      prodPrice.value = item.price;
-      prodSizes.value = (item.sizes || []).join(", ");
-      if (prodColors) prodColors.value = (item.colors || []).join(", ");
-      prodStock.value = item.inStock === false ? "false" : "true";
-      setDraftMediaFromProduct(item);
+        if (editProductId) editProductId.value = item.id;
+        prodCategory.value = item.category;
+        prodName.value = item.name;
+        prodBrand.value = item.brand;
+        prodPrice.value = item.price;
+        prodSizes.value = (item.sizes || []).join(", ");
+        if (prodColors) prodColors.value = (item.colors || []).join(", ");
+        prodStock.value = item.inStock === false ? "false" : "true";
+        setDraftMediaFromProduct(item);
 
-      formHeading.textContent = "Edit Product: " + item.name;
-      cancelEditBtn.classList.remove("is-hidden");
-      cancelEditBtn.style.display = "inline-block";
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+        if (formHeading) formHeading.textContent = "Edit Product: " + item.name;
+        if (cancelEditBtn) {
+          cancelEditBtn.classList.remove("is-hidden");
+          cancelEditBtn.style.display = "inline-block";
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
 
-    if (delBtn) {
-      const id = delBtn.getAttribute("data-id");
-      const updated = getProducts().filter(
-        (p) => !(p.id === id && p.merchantId === merchant.id)
-      );
-      saveProducts(updated);
-      if (editProductId.value === id) resetProductForm();
-      renderDashboard(merchant);
-    }
-  });
+      if (delBtn) {
+        const id = delBtn.getAttribute("data-id");
+        try {
+          await apiRequest(`/api/merchant/products/${encodeURIComponent(id)}`, {
+            method: "DELETE"
+          });
+          if (editProductId && editProductId.value === id) resetProductForm();
+          await syncMerchantData();
+          renderDashboard(getActiveMerchant());
+        } catch (err) {
+          alert(err.message || "Failed to delete product.");
+        }
+      }
+    });
+  }
 
-  // Photo lightbox + Mark Order as Preparing OR Confirm Rider Handover
-  ordersBody.addEventListener("click", (e) => {
-    const merchant = getActiveMerchant();
-    if (!merchant) return;
+  // Order photo lightbox, handover & preparing
+  if (ordersBody) {
+    ordersBody.addEventListener("click", async (e) => {
+      const merchant = getActiveMerchant();
+      if (!merchant) return;
 
-    const thumb = e.target.closest(".order-photo-thumb");
-    if (thumb) {
-      openPhotoLightbox(thumb.getAttribute("data-full-src"), thumb.getAttribute("data-title"));
-      return;
-    }
+      const thumb = e.target.closest(".order-photo-thumb");
+      if (thumb) {
+        openPhotoLightbox(
+          thumb.getAttribute("data-full-src"),
+          thumb.getAttribute("data-title")
+        );
+        return;
+      }
 
-    const handoverBtn = e.target.closest(".btn-confirm-handover");
-    if (handoverBtn) {
-      const orderId = handoverBtn.getAttribute("data-order-id");
-      const orders = getOrders();
-      const idx = orders.findIndex((o) => o.orderId === orderId);
-      if (idx === -1) return;
+      const handoverBtn = e.target.closest(".btn-confirm-handover");
+      if (handoverBtn) {
+        const orderId = handoverBtn.getAttribute("data-order-id");
+        try {
+          await apiRequest(`/api/orders/${encodeURIComponent(orderId)}/handover`, {
+            method: "POST",
+            body: JSON.stringify({ merchantName: merchant.name })
+          });
+          await syncMerchantData();
+          renderDashboard(getActiveMerchant());
+        } catch (err) {
+          alert(err.message || "Failed to confirm handover.");
+        }
+        return;
+      }
 
-      const riderLabel = orders[idx].riderName || "Assigned Rider";
-      orders[idx].merchantHandoverConfirmed = true;
-      orders[idx].merchantHandoverAt = new Date().toISOString();
-      orders[idx].statusHistory = appendMerchantHistory(
-        orders[idx],
-        merchant.name,
-        "Handover Confirmed",
-        `Verified rider: ${riderLabel}`
-      );
-      localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
-      renderDashboard(merchant);
-      return;
-    }
+      const btn = e.target.closest(".btn-prepare-order");
+      if (!btn) return;
+      const orderId = btn.getAttribute("data-order-id");
 
-    const btn = e.target.closest(".btn-prepare-order");
-    if (!btn) return;
-    const orderId = btn.getAttribute("data-order-id");
-    const orders = getOrders();
-    const idx = orders.findIndex((o) => o.orderId === orderId);
-    if (idx !== -1) {
-      orders[idx].statusForMerchant = "Preparing";
-      orders[idx].status = "Preparing by Merchant";
-      orders[idx].statusHistory = appendMerchantHistory(
-        orders[idx],
-        merchant.name,
-        "Preparing by Merchant"
-      );
-      localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
-      renderDashboard(merchant);
-    }
-  });
+      try {
+        await apiRequest(`/api/merchant/orders/${encodeURIComponent(orderId)}/prepare`, {
+          method: "POST",
+          body: JSON.stringify({ status: "Preparing by Merchant" })
+        });
+        await syncMerchantData();
+        renderDashboard(getActiveMerchant());
+      } catch (err) {
+        alert(err.message || "Failed to update order.");
+      }
+    });
+  }
 
   function renderDashboard(merchant) {
+    if (!merchant) return;
     const allProducts = getProducts();
     const productMap = new Map(allProducts.map((p) => [p.id, p]));
     const ridersMap = getRidersMap();
-    const myProducts = allProducts.filter((p) => p.merchantId === merchant.id);
-    const myProductIds = new Set(myProducts.map((p) => p.id));
-    const myOrders = getOrders().filter((o) => myProductIds.has(o.productId));
+    const myProducts = allProducts.filter(
+      (p) => !p.merchantId || String(p.merchantId) === String(merchant.id)
+    );
+    const myOrders = getOrders();
     const visibleOrders = filterMerchantOrders(myOrders);
     const filterMode = merchantOrderFilter ? merchantOrderFilter.value : "active";
 
@@ -1010,10 +1064,12 @@
       .reduce((sum, o) => sum + getOrderMerchantEarnings(o, productMap), 0);
     const pendingPayoutTotal = Math.max(0, earnedTotal - settledTotal);
 
-    merchantNameTitle.textContent = merchant.name;
-    statTotalProducts.textContent = myProducts.length;
-    statInStock.textContent = myProducts.filter((p) => p.inStock !== false).length;
-    statTotalOrders.textContent = myOrders.length;
+    if (merchantNameTitle) merchantNameTitle.textContent = merchant.name;
+    if (statTotalProducts) statTotalProducts.textContent = myProducts.length;
+    if (statInStock) {
+      statInStock.textContent = myProducts.filter((p) => p.inStock !== false).length;
+    }
+    if (statTotalOrders) statTotalOrders.textContent = myOrders.length;
     if (statEarnedAmount) {
       statEarnedAmount.innerHTML = `${earnedTotal.toLocaleString()} ETB<div class="muted-label" style="font-size:0.75rem; font-weight:400;">Pending: ${pendingPayoutTotal.toLocaleString()} • Paid: ${settledTotal.toLocaleString()}</div>`;
     }
@@ -1024,9 +1080,11 @@
       mustChangePasswordBanner.style.display = needsReset ? "block" : "none";
     }
 
-    // Account & Payout tab sync
     const pendingReq = merchant.pendingEditRequest;
-    const reqChanges = pendingReq && pendingReq.status === "pending_admin_approval" ? pendingReq.changes : null;
+    const reqChanges =
+      pendingReq && pendingReq.status === "pending_admin_approval"
+        ? pendingReq.changes
+        : null;
     const payout = merchant.payoutAccount || {};
 
     if (profileStoreName) profileStoreName.value = merchant.name || "";
@@ -1052,8 +1110,9 @@
       }
     }
 
-    // Products table with search
-    const prodQuery = (merchantProductSearch ? merchantProductSearch.value : "").trim().toLowerCase();
+    const prodQuery = (merchantProductSearch ? merchantProductSearch.value : "")
+      .trim()
+      .toLowerCase();
     const filteredProducts = prodQuery
       ? myProducts.filter((p) =>
           [p.name, p.brand, p.category, ...(p.sizes || []), ...(p.colors || [])]
@@ -1064,381 +1123,193 @@
         )
       : myProducts;
 
-    if (!filteredProducts.length) {
-      const emptyMsg = myProducts.length ? "No matching products found." : "No products uploaded yet.";
-      productsBody.innerHTML = `<tr><td colspan="6" class="muted-label">${emptyMsg}</td></tr>`;
-    } else {
-      productsBody.innerHTML = filteredProducts
-        .map((p) => {
-          const photoCount = Array.isArray(p.images) && p.images.length ? p.images.length : p.image ? 1 : 0;
-          const colorsText = (p.colors || []).join(", ");
-          return `
-          <tr>
-            <td>
-              <div style="display:flex; align-items:center; gap:10px;">
-                <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="table-thumb" />
-                <div>
-                  <strong>${escapeHtml(p.name)}</strong><br />
-                  <span class="muted-label">${escapeHtml(p.brand)} • ${photoCount} photo${photoCount === 1 ? "" : "s"}</span>
-                  ${colorsText ? `<br /><span class="muted-label">Colors: ${escapeHtml(colorsText)}</span>` : ""}
-                </div>
-              </div>
-            </td>
-            <td style="text-transform:capitalize;">${escapeHtml(p.category)}</td>
-            <td><strong>${Number(p.price).toLocaleString()} ETB</strong></td>
-            <td>${escapeHtml((p.sizes || []).join(", "))}</td>
-            <td>
-              <span class="status-pill ${p.inStock === false ? "pill-out" : "pill-in"}">
-                ${p.inStock === false ? "Out of Stock" : "In Stock"}
-              </span>
-            </td>
-            <td>
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="btn-copy btn-edit-prod" data-id="${escapeHtml(p.id)}">Edit</button>
-                <button type="button" class="btn-copy btn-danger btn-del-prod" data-id="${escapeHtml(p.id)}">Delete</button>
-              </div>
-            </td>
-          </tr>
-        `;
-        })
-        .join("");
+    if (productsBody) {
+      if (!filteredProducts.length) {
+        const emptyMsg = myProducts.length
+          ? "No matching products found."
+          : "No products uploaded yet.";
+        productsBody.innerHTML = `<tr><td colspan="6" class="muted-label">${emptyMsg}</td></tr>`;
+      } else {
+        productsBody.innerHTML = filteredProducts
+          .map((p) => {
+            const photoCount =
+              Array.isArray(p.images) && p.images.length
+                ? p.images.length
+                : p.image
+                  ? 1
+                  : 0;
+            const colorsText = (p.colors || []).join(", ");
+            return `
+              <tr>
+                <td>
+                  <div style="display:flex; align-items:center; gap:10px;">
+                    <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="table-thumb" />
+                    <div>
+                      <strong>${escapeHtml(p.name)}</strong><br />
+                      <span class="muted-label">${escapeHtml(p.brand)} • ${photoCount} photo${photoCount === 1 ? "" : "s"}</span>
+                      ${colorsText ? `<br /><span class="muted-label">Colors: ${escapeHtml(colorsText)}</span>` : ""}
+                    </div>
+                  </div>
+                </td>
+                <td style="text-transform:capitalize;">${escapeHtml(p.category)}</td>
+                <td><strong>${Number(p.price).toLocaleString()} ETB</strong></td>
+                <td>${escapeHtml((p.sizes || []).join(", "))}</td>
+                <td>
+                  <span class="status-pill ${p.inStock === false ? "pill-out" : "pill-in"}">
+                    ${p.inStock === false ? "Out of Stock" : "In Stock"}
+                  </span>
+                </td>
+                <td>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn-copy btn-edit-prod" data-id="${escapeHtml(p.id)}">Edit</button>
+                    <button type="button" class="btn-copy btn-danger btn-del-prod" data-id="${escapeHtml(p.id)}">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
     }
 
-    if (!visibleOrders.length) {
-      const emptyMsg =
-        filterMode === "history"
-          ? "No delivered or cancelled orders in history."
-          : filterMode === "all"
-            ? "No orders for your products yet."
-            : "No active orders right now.";
-      ordersBody.innerHTML = `<tr><td colspan="6" class="muted-label">${emptyMsg}</td></tr>`;
-    } else {
-      ordersBody.innerHTML = visibleOrders
-        .map((o) => {
-          const status = o.status || "Pending Confirmation";
-          const isCompleted = COMPLETED_STATUSES.includes(status);
-          const pillClass = status === "Cancelled" ? "pill-out" : "pill-in";
-          const statusLabel = o.statusForMerchant || status;
-          const qty = Math.max(1, Number(o.quantity || 1));
+    if (ordersBody) {
+      if (!visibleOrders.length) {
+        const emptyMsg =
+          filterMode === "history"
+            ? "No delivered or cancelled orders in history."
+            : filterMode === "all"
+              ? "No orders for your products yet."
+              : "No active orders right now.";
+        ordersBody.innerHTML = `<tr><td colspan="6" class="muted-label">${emptyMsg}</td></tr>`;
+      } else {
+        ordersBody.innerHTML = visibleOrders
+          .map((o) => {
+            const orderCode = o.orderId || o.id;
+            const status = o.status || "Pending Confirmation";
+            const isCompleted = COMPLETED_STATUSES.includes(status);
+            const pillClass = status === "Cancelled" ? "pill-out" : "pill-in";
+            const statusLabel = o.statusForMerchant || status;
+            const qty = Math.max(1, Number(o.quantity || 1));
 
-          const prodObj = productMap.get(o.productId);
-          const orderImg = o.productImage || (prodObj && prodObj.image) || "";
-          const thumbHtml = orderImg
-            ? `<img src="${escapeHtml(orderImg)}" alt="${escapeHtml(o.productName)}" class="table-thumb order-photo-thumb" data-full-src="${escapeHtml(orderImg)}" data-title="${escapeHtml(o.productName)}" style="cursor:zoom-in;" />`
-            : "";
-
-          const riderObj = o.riderId ? ridersMap.get(o.riderId) : null;
-          const riderName = o.riderName || (riderObj && riderObj.name) || "";
-          const riderPhone = (riderObj && riderObj.phone) || "";
-          const pickupCode = o.pickupCode || "";
-
-          const riderBadge = riderName
-            ? `<div class="muted-label" style="margin-top:4px;">
-                 Rider: <strong>${escapeHtml(riderName)}</strong>${riderPhone ? ` (${escapeHtml(riderPhone)})` : ""}
-                 ${pickupCode ? `• Code: <strong>${escapeHtml(pickupCode)}</strong>` : ""}
-               </div>`
-            : `<div class="muted-label" style="margin-top:4px;">Rider: Unassigned</div>`;
-
-          const payoutBadge =
-            status === "Delivered"
-              ? o.payoutStatus === "settled"
-                ? `<div class="muted-label" style="margin-top:4px; color:#0f766e;">Settled / Paid</div>`
-                : `<div class="muted-label" style="margin-top:4px; color:#b45309;">Payout Pending</div>`
+            const prodObj = productMap.get(o.productId);
+            const orderImg = o.productImage || (prodObj && prodObj.image) || "";
+            const thumbHtml = orderImg
+              ? `<img src="${escapeHtml(orderImg)}" alt="${escapeHtml(o.productName)}" class="table-thumb order-photo-thumb" data-full-src="${escapeHtml(orderImg)}" data-title="${escapeHtml(o.productName)}" style="cursor:zoom-in;" />`
               : "";
 
-          const colorMeta = o.color || o.selectedColor ? ` • Color: <strong>${escapeHtml(o.color || o.selectedColor)}</strong>` : "";
+            const riderObj = o.riderId ? ridersMap.get(o.riderId) : null;
+            const riderName = o.riderName || (riderObj && riderObj.name) || "";
+            const riderPhone = (riderObj && riderObj.phone) || "";
+            const pickupCode = o.pickupCode || "";
 
-          let actionHtml = `<span class="muted-label">${escapeHtml(status)}</span>`;
-          if (!isCompleted) {
-            const buttons = [];
-            if (o.statusForMerchant !== "Preparing" && status === "Pending Confirmation") {
-              buttons.push(
-                `<button type="button" class="btn-copy btn-prepare-order" data-order-id="${escapeHtml(o.orderId)}">Mark Preparing</button>`
-              );
-            } else if (!o.merchantHandoverConfirmed && riderName) {
-              buttons.push(
-                `<button type="button" class="btn-copy btn-approve btn-confirm-handover" data-order-id="${escapeHtml(o.orderId)}">Confirm Handover</button>`
-              );
-            } else if (o.merchantHandoverConfirmed) {
-              buttons.push(`<span class="muted-label" style="color:#0f766e;">Handover Verified</span>`);
-            } else {
-              buttons.push(`<span class="muted-label">Ready</span>`);
+            const riderBadge = riderName
+              ? `<div class="muted-label" style="margin-top:4px;">
+                   Rider: <strong>${escapeHtml(riderName)}</strong>${riderPhone ? ` (${escapeHtml(riderPhone)})` : ""}
+                   ${pickupCode ? `• Code: <strong>${escapeHtml(pickupCode)}</strong>` : ""}
+                 </div>`
+              : `<div class="muted-label" style="margin-top:4px;">Rider: Unassigned</div>`;
+
+            const colorMeta =
+              o.color || o.selectedColor
+                ? ` • Color: <strong>${escapeHtml(o.color || o.selectedColor)}</strong>`
+                : "";
+
+            let actionHtml = `<span class="muted-label">${escapeHtml(status)}</span>`;
+            if (!isCompleted) {
+              const buttons = [];
+              if (
+                o.statusForMerchant !== "Preparing" &&
+                status === "Pending Confirmation"
+              ) {
+                buttons.push(
+                  `<button type="button" class="btn-copy btn-prepare-order" data-order-id="${escapeHtml(orderCode)}">Mark Preparing</button>`
+                );
+              } else if (!o.merchantHandoverConfirmed && riderName) {
+                buttons.push(
+                  `<button type="button" class="btn-copy btn-approve btn-confirm-handover" data-order-id="${escapeHtml(orderCode)}">Confirm Handover</button>`
+                );
+              } else if (o.merchantHandoverConfirmed) {
+                buttons.push(
+                  `<span class="muted-label" style="color:#0f766e;">Handover Verified</span>`
+                );
+              } else {
+                buttons.push(`<span class="muted-label">Ready</span>`);
+              }
+              actionHtml = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${buttons.join("")}</div>`;
             }
-            actionHtml = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${buttons.join("")}</div>`;
-          }
 
-          return `
-          <tr>
-            <td><strong>${escapeHtml(o.orderId)}</strong></td>
-            <td>
-              <div style="display:flex; align-items:center; gap:10px;">
-                ${thumbHtml}
-                <div>
-                  ${escapeHtml(o.productName)}<br />
-                  <span class="muted-label">Size: ${escapeHtml(o.size || "—")} • Qty: ${qty}${colorMeta}</span>
-                  ${riderBadge}
-                </div>
-              </div>
-            </td>
-            <td>${escapeHtml(o.customerName)}<br /><span class="muted-label">${escapeHtml(o.customerPhone)} • ${escapeHtml(o.customerAddress)}</span></td>
-            <td><strong>${Number(o.totalPrice).toLocaleString()} ${escapeHtml(o.currency || "ETB")}</strong></td>
-            <td><span class="status-pill ${pillClass}">${escapeHtml(statusLabel)}</span>${payoutBadge}</td>
-            <td>${actionHtml}</td>
-          </tr>
-        `;
-        })
-        .join("");
+            const disputeBadge = o.disputeResolution
+              ? `<div class="dp-dispute-badge" style="margin-top:6px; padding:4px 8px; border-radius:6px; font-size:0.78rem; font-weight:600; display:inline-block; width:fit-content; background:rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.45); color:#92400e;">Dispute: ${escapeHtml(o.disputeResolution)}</div>`
+              : "";
+
+            return `
+              <tr data-order-id="${escapeHtml(orderCode)}">
+                <td><strong>${escapeHtml(orderCode)}</strong></td>
+                <td>
+                  <div style="display:flex; align-items:center; gap:10px;">
+                    ${thumbHtml}
+                    <div>
+                      ${escapeHtml(o.productName)}<br />
+                      <span class="muted-label">Size: ${escapeHtml(o.size || "—")} • Qty: ${qty}${colorMeta}</span>
+                      ${riderBadge}
+                    </div>
+                  </div>
+                </td>
+                <td>${escapeHtml(o.customerName)}<br /><span class="muted-label">${escapeHtml(o.customerPhone)} • ${escapeHtml(o.customerAddress)}</span></td>
+                <td><strong>${Number(o.totalPrice).toLocaleString()} ${escapeHtml(o.currency || "ETB")}</strong></td>
+                <td><span class="status-pill ${pillClass}">${escapeHtml(statusLabel)}</span>${disputeBadge}</td>
+                <td>${actionHtml}</td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
     }
   }
 
-  function renderApp() {
+  async function renderApp() {
+    const token = getMerchantToken();
     const merchant = getActiveMerchant();
-    if (merchant) {
-      loginSection.classList.add("is-hidden");
-      loginSection.style.display = "none";
-      dashboardSection.classList.remove("is-hidden");
-      dashboardSection.style.display = "block";
-      logoutBtn.classList.remove("is-hidden");
-      logoutBtn.style.display = "inline-block";
-      renderDashboard(merchant);
+    if (token || merchant) {
+      if (loginSection) {
+        loginSection.classList.add("is-hidden");
+        loginSection.style.display = "none";
+      }
+      if (dashboardSection) {
+        dashboardSection.classList.remove("is-hidden");
+        dashboardSection.style.display = "block";
+      }
+      if (logoutBtn) {
+        logoutBtn.classList.remove("is-hidden");
+        logoutBtn.style.display = "inline-block";
+      }
+      await syncMerchantData();
+      renderDashboard(getActiveMerchant());
     } else {
-      loginSection.classList.remove("is-hidden");
-      loginSection.style.display = "block";
-      dashboardSection.classList.add("is-hidden");
-      dashboardSection.style.display = "none";
-      logoutBtn.classList.add("is-hidden");
-      logoutBtn.style.display = "none";
+      if (loginSection) {
+        loginSection.classList.remove("is-hidden");
+        loginSection.style.display = "block";
+      }
+      if (dashboardSection) {
+        dashboardSection.classList.add("is-hidden");
+        dashboardSection.style.display = "none";
+      }
+      if (logoutBtn) {
+        logoutBtn.classList.add("is-hidden");
+        logoutBtn.style.display = "none";
+      }
     }
   }
 
   renderApp();
 
-  window.addEventListener("storage", (e) => {
-    if (!e.key || e.key.startsWith("droppay_")) renderApp();
-  });
-
-  setInterval(() => {
-    const merchant = getActiveMerchant();
-    if (!merchant || document.visibilityState !== "visible") return;
+  setInterval(async () => {
+    if (!getMerchantToken() || document.visibilityState !== "visible") return;
     const el = document.activeElement;
-    const isTyping = el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
-    if (!isTyping) renderDashboard(merchant);
-  }, 4000);
-})();
-// Keep Admin dispute/swap decision badges persistent across Merchant re-renders
-(function showMerchantDisputeBadges() {
-  const DROPPAY_API_BASE = "http://localhost:4000";
-  let apiOrdersCache = [];
-  let apiFetchInFlight = null;
-
-  function findOrdersStore() {
-    const keys = ["droppay_orders", "orders", "dp_orders"];
-    for (const k of keys) {
-      try {
-        const raw = localStorage.getItem(k);
-        if (!raw) continue;
-        const list = JSON.parse(raw);
-        if (Array.isArray(list)) return list;
-      } catch (_) {}
-    }
-    return [];
-  }
-
-  async function refreshFromApi() {
-    if (apiFetchInFlight) return apiFetchInFlight;
-    apiFetchInFlight = (async () => {
-      try {
-        const res = await fetch(`${DROPPAY_API_BASE}/api/orders`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          apiOrdersCache = data;
-          scheduleApply();
-        }
-      } catch (_) {
-        // Offline fallback: keep using localStorage
-      } finally {
-        apiFetchInFlight = null;
-      }
-    })();
-    return apiFetchInFlight;
-  }
-
-  function extractRowOrderId(el) {
-    const directAttr = el.getAttribute("data-order-id");
-    if (directAttr) return directAttr.trim().toUpperCase();
-
-    const childWithId = el.querySelector("[data-order-id]");
-    if (childWithId) {
-      const v = childWithId.getAttribute("data-order-id");
-      if (v) return v.trim().toUpperCase();
-    }
-
-    const match = (el.textContent || "").match(/\bDP-\d+\b/i);
-    return match ? match[0].toUpperCase() : "";
-  }
-
-  function findStatusCell(row) {
-    const cells = Array.from(row.querySelectorAll("td"));
-    if (!cells.length) return row;
-
-    const byClass = row.querySelector(".order-status, .status-cell, [data-col='status']");
-    if (byClass) return byClass;
-
-    const statusLike = cells.find((td) =>
-      /sent to merchant|delivered|delivery failed|pending|picked up|out for delivery/i.test(
-        td.textContent || ""
-      )
-    );
-    return statusLike || cells[cells.length - 2] || cells[cells.length - 1];
-  }
-
-  function applyBadges() {
-    const localOrders = findOrdersStore();
-    const map = new Map();
-
-    // API takes precedence over stale localStorage entries
-    for (const o of localOrders) {
-      const id = String(o.orderId || o.id || "").trim().toUpperCase();
-      if (id && o.disputeResolution) {
-        map.set(id, o.disputeResolution);
-      }
-    }
-    for (const o of apiOrdersCache) {
-      const id = String(o.orderId || o.id || "").trim().toUpperCase();
-      if (id) {
-        if (o.disputeResolution) {
-          map.set(id, o.disputeResolution);
-        } else {
-          map.delete(id);
-        }
-      }
-    }
-
-    // Remove stale badges first so re-renders never double up
-    document.querySelectorAll(".dp-dispute-badge").forEach((b) => b.remove());
-    if (!map.size) return;
-
-    const seenTargets = new Set();
-    document.querySelectorAll("[data-order-id], tr, .order-card, .info-card").forEach((el) => {
-      if (el.id === "merchantRulesCard") return;
-      if (el.closest("thead")) return;
-
-      // Avoid double-processing a card that wraps a tr
-      if (el.matches(".order-card, .info-card") && el.querySelector("tr")) return;
-
-      const id = extractRowOrderId(el);
-      const decision = id ? map.get(id) : "";
-      if (!decision) return;
-
-      const target = el.tagName === "TR" ? findStatusCell(el) : el;
-      if (!target || seenTargets.has(target)) return;
-      seenTargets.add(target);
-
-      const badge = document.createElement("div");
-      badge.className = "dp-dispute-badge";
-      badge.style.cssText =
-        "margin-top:6px; padding:4px 8px; border-radius:6px; font-size:0.78rem; font-weight:600; display:inline-block; width:fit-content; background:rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.45); color:#92400e;";
-      badge.textContent = `Dispute: ${decision}`;
-      target.appendChild(badge);
-    });
-  }
-
-  let scheduled = false;
-  function scheduleApply() {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => {
-      scheduled = false;
-      applyBadges();
-    });
-  }
-
-  const observer = new MutationObserver(() => {
-    scheduleApply();
-  });
-
-  function start() {
-    applyBadges();
-    refreshFromApi();
-    if (document.body) {
-      observer.observe(document.body, { childList: true, subtree: true });
-    }
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start);
-  } else {
-    start();
-  }
-})();
-
-async function syncMerchantHandoverToBackend(orderId, payload = {}) {
-  const apiBase = window.DROPPAY_API_BASE || "http://localhost:4000";
-  try {
-    const res = await apiFetch(
-      `${apiBase}/api/orders/${encodeURIComponent(orderId)}/handover`,
-      {
-        role: "merchant",
-        method: "POST",
-        body: payload
-      }
-    );
-    const data = await res.json();
-    return { ok: res.ok, status: res.status, data };
-  } catch (err) {
-    return { ok: false, offline: true, error: err };
-  }
-}
-
-(function bindMerchantHandoverApiSync() {
-  document.addEventListener("click", async (e) => {
-    const btn = e.target.closest("button");
-    if (!btn) return;
-
-    const btnText = (btn.textContent || "").trim().toLowerCase();
-    const isHandoverBtn =
-      btn.matches("[data-action='confirm-handover'], .btn-confirm-handover, #confirmHandoverBtn") ||
-      btnText.includes("confirm handover");
-    if (!isHandoverBtn) return;
-
-    const row = btn.closest("[data-order-id], tr, .order-card, .info-card");
-    const attrId = row?.getAttribute("data-order-id") || btn.getAttribute("data-order-id") || "";
-    const match = (row?.textContent || "").match(/\bDP-\d+\b/i);
-    const orderId = (attrId || (match ? match[0] : "")).trim().toUpperCase();
-    if (!orderId) return;
-
-    let snapshot = null;
-    for (const k of ["droppay_orders", "orders", "dp_orders"]) {
-      try {
-        const list = JSON.parse(localStorage.getItem(k) || "[]");
-        if (Array.isArray(list)) {
-          const found = list.find((o) => String(o.orderId || o.id || "").toUpperCase() === orderId);
-          if (found) {
-            snapshot = found;
-            break;
-          }
-        }
-      } catch (_) {}
-    }
-
-    const res = await syncMerchantHandoverToBackend(orderId, {
-      merchantName: snapshot?.merchantName || "Merchant",
-      orderSnapshot: snapshot
-    });
-
-    if (res.ok && res.data && res.data.order) {
-      for (const k of ["droppay_orders", "orders", "dp_orders"]) {
-        try {
-          const list = JSON.parse(localStorage.getItem(k) || "[]");
-          if (!Array.isArray(list)) continue;
-          const idx = list.findIndex((o) => String(o.orderId || o.id || "").toUpperCase() === orderId);
-          if (idx !== -1) {
-            list[idx] = { ...list[idx], ...res.data.order };
-            localStorage.setItem(k, JSON.stringify(list));
-          }
-        } catch (_) {}
-      }
-    }
-  });
+    const isTyping =
+      el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
+    if (isTyping) return;
+    await syncMerchantData();
+    renderDashboard(getActiveMerchant());
+  }, 8000);
 })();

@@ -1,14 +1,16 @@
 (function () {
-const API_BASE =
-  window.DROPPAY_API_BASE ||
-  (window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1"
-    ? "http://localhost:4000"
-    : "");
+  const API_BASE = String(
+    window.DROPPAY_API_BASE ||
+      (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1"
+        ? "http://localhost:4000"
+        : "")
+  ).replace(/\/+$/, "");
+
   const ORDERS_KEY = "droppay_orders";
   const LAST_ORDER_KEY = "droppay_last_order";
   const LAST_ORDER_ID_KEY = "droppay_last_order_id";
-  const SUBMIT_TIMEOUT_MS = 8000;
+  const SUBMIT_TIMEOUT_MS = 25000;
   const submittingKeys = new Set();
 
   function createClientOrderId() {
@@ -40,11 +42,22 @@ const API_BASE =
     } else {
       list.unshift(order);
     }
-    localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
-    localStorage.setItem(LAST_ORDER_KEY, JSON.stringify(order));
+
     try {
+      localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
+      localStorage.setItem(LAST_ORDER_KEY, JSON.stringify(order));
       sessionStorage.setItem(LAST_ORDER_ID_KEY, order.orderId || "");
     } catch (_) {}
+  }
+
+  function extractBackendOrder(data) {
+    if (!data || typeof data !== "object") return null;
+    if (data.order && typeof data.order === "object") return data.order;
+    if (data.data && data.data.order && typeof data.data.order === "object") {
+      return data.data.order;
+    }
+    if (data.orderId || data.id) return data;
+    return null;
   }
 
   async function postOrderWithTimeout(payload, clientOrderId) {
@@ -70,9 +83,20 @@ const API_BASE =
     }
   }
 
+  function enqueueOrderSync(baseOrder, clientOrderId) {
+    window.DropPaySyncQueue?.enqueue?.({
+      url: `${API_BASE}/api/orders`,
+      method: "POST",
+      headers: { "X-Client-Action-Id": clientOrderId },
+      body: baseOrder,
+      clientActionId: clientOrderId
+    });
+  }
+
   window.DropPaySubmitOrder = async function submitOrder(draftOrder, submitBtn) {
     const clientOrderId = draftOrder.clientOrderId || createClientOrderId();
     const orderId = draftOrder.orderId || createOrderCode();
+
     if (submittingKeys.has(clientOrderId)) {
       return { ok: false, duplicateInFlight: true, orderId };
     }
@@ -94,44 +118,47 @@ const API_BASE =
 
     try {
       if (navigator.onLine === false) {
-        window.DropPaySyncQueue?.enqueue?.({
-          url: `${API_BASE}/api/orders`,
-          method: "POST",
-          headers: { "X-Client-Action-Id": clientOrderId },
-          body: baseOrder,
-          clientActionId: clientOrderId
-        });
+        enqueueOrderSync(baseOrder, clientOrderId);
         return { ok: true, queued: true, order: baseOrder };
       }
 
       const result = await postOrderWithTimeout(baseOrder, clientOrderId);
-      if (result.ok && result.data?.order) {
-        const synced = { ...baseOrder, ...result.data.order, pendingSync: false };
+      const serverOrder = result.ok ? extractBackendOrder(result.data) : null;
+
+      if (result.ok && serverOrder) {
+        const finalId = serverOrder.orderId || serverOrder.id || orderId;
+        const synced = {
+          ...baseOrder,
+          ...serverOrder,
+          id: finalId,
+          orderId: finalId,
+          clientOrderId,
+          pendingSync: false
+        };
         upsertOrderLocal(synced);
         return { ok: true, queued: false, order: synced };
       }
 
-      const retryable = result.status === 408 || result.status === 429 || result.status >= 500;
+      if (result.ok) {
+        const synced = { ...baseOrder, pendingSync: false };
+        upsertOrderLocal(synced);
+        return { ok: true, queued: false, order: synced };
+      }
+
+      const retryable =
+        result.status === 408 || result.status === 429 || result.status >= 500;
       if (retryable) {
-        window.DropPaySyncQueue?.enqueue?.({
-          url: `${API_BASE}/api/orders`,
-          method: "POST",
-          headers: { "X-Client-Action-Id": clientOrderId },
-          body: baseOrder,
-          clientActionId: clientOrderId
-        });
+        enqueueOrderSync(baseOrder, clientOrderId);
         return { ok: true, queued: true, order: baseOrder };
       }
 
-      return { ok: false, status: result.status, error: result.data?.error || "Order rejected" };
+      return {
+        ok: false,
+        status: result.status,
+        error: (result.data && result.data.error) || "Order rejected"
+      };
     } catch (_) {
-      window.DropPaySyncQueue?.enqueue?.({
-        url: `${API_BASE}/api/orders`,
-        method: "POST",
-        headers: { "X-Client-Action-Id": clientOrderId },
-        body: baseOrder,
-        clientActionId: clientOrderId
-      });
+      enqueueOrderSync(baseOrder, clientOrderId);
       return { ok: true, queued: true, order: baseOrder };
     } finally {
       submittingKeys.delete(clientOrderId);
