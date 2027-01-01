@@ -28,7 +28,8 @@
     "Cancelled"
   ];
 
-  // Centralized in-memory state synced from Backend API
+  const unsupportedPaths = new Set();
+
   const state = {
     merchants: [],
     products: [],
@@ -90,22 +91,16 @@
     return digits;
   }
 
-  function readJson(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return fallback;
-      const parsed = JSON.parse(raw);
-      return parsed ?? fallback;
-    } catch (_) {
-      return fallback;
-    }
-  }
-
   function getAdminToken() {
     if (typeof getDropPaySessionToken === "function") {
-      return String(getDropPaySessionToken("admin") || "").trim();
+      const t = String(getDropPaySessionToken("admin") || "").trim();
+      if (t) return t;
     }
-    return String(localStorage.getItem("droppay_admin_token") || "").trim();
+    return String(
+      localStorage.getItem("droppay_admin_token") ||
+        sessionStorage.getItem("droppay_admin_token") ||
+        ""
+    ).trim();
   }
 
   function setAdminSession(payload) {
@@ -150,7 +145,7 @@
     }
   }
 
-  async function apiRequest(path, options = {}) {
+  async function apiRequest(path, options = {}, timeoutMs = 15000) {
     const token = getAdminToken();
     const headers = {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -158,21 +153,58 @@
     };
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers
-    });
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+        signal: controller ? controller.signal : undefined
+      });
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      const netErr = new Error(
+        err && err.name === "AbortError" ? "Request timed out." : "Network error."
+      );
+      netErr.status = 520;
+      throw netErr;
+    }
+    if (timer) clearTimeout(timer);
 
     if (res.status === 401) {
-      window.dispatchEvent(new CustomEvent("droppay:unauthorized", { detail: { role: "admin" } }));
+      window.dispatchEvent(
+        new CustomEvent("droppay:unauthorized", { detail: { role: "admin" } })
+      );
       throw new Error("Admin session expired.");
     }
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || data.message || `Request failed (${res.status})`);
+      const err = new Error(
+        data.error || data.message || `Request failed (${res.status})`
+      );
+      err.status = res.status;
+      throw err;
     }
     return data;
+  }
+
+  async function safeAdminGet(candidates, cacheKey) {
+    if (cacheKey && unsupportedPaths.has(cacheKey)) return null;
+    for (const path of candidates) {
+      try {
+        return await apiRequest(path, { method: "GET" });
+      } catch (err) {
+        if (err && (err.status === 404 || err.status === 405)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (cacheKey) unsupportedPaths.add(cacheKey);
+    return null;
   }
 
   function normalizeList(payload, keys) {
@@ -183,6 +215,32 @@
     return [];
   }
 
+  function normalizeMerchant(m) {
+    const p = m.payoutAccount || {};
+    const bankName = p.bankName || m.bank_name || "";
+    const accountName = p.accountName || m.account_holder || "";
+    const accountNumber = p.accountNumber || m.account_number || "";
+    const method = p.method || m.payout_method || "Bank Transfer";
+
+    let pendingEditRequest = m.pendingEditRequest || null;
+    if (!pendingEditRequest && m.pending_edit_json) {
+      try {
+        pendingEditRequest = JSON.parse(m.pending_edit_json);
+      } catch (_) {}
+    }
+
+    return {
+      ...m,
+      name: m.name || m.store_name || m.storeName || m.id,
+      status: m.status || "pending",
+      payoutAccount:
+        bankName || accountNumber || accountName
+          ? { method, bankName, accountName, accountNumber }
+          : null,
+      pendingEditRequest
+    };
+  }
+
   async function syncFromBackend() {
     if (!isAdminLoggedIn()) return;
     state.loading = true;
@@ -191,42 +249,50 @@
     try {
       const results = await Promise.allSettled([
         apiRequest("/api/admin/merchants"),
-        apiRequest("/api/admin/products"),
-        apiRequest("/api/admin/orders"),
-        apiRequest("/api/admin/config"),
-        apiRequest("/api/admin/riders"),
-        apiRequest("/api/admin/password-resets")
+        safeAdminGet(["/api/admin/products", "/api/products"], "products"),
+        safeAdminGet(["/api/admin/orders", "/api/orders"], "orders"),
+        safeAdminGet(["/api/admin/config", "/api/config"], "config"),
+        safeAdminGet(["/api/admin/riders"], "riders"),
+        safeAdminGet(["/api/admin/password-resets"], "password-resets")
       ]);
 
       const [mRes, pRes, oRes, cRes, rRes, prRes] = results;
 
-      if (mRes.status === "fulfilled") {
-        state.merchants = normalizeList(mRes.value, ["merchants", "data", "items"]);
+      if (mRes.status === "fulfilled" && mRes.value) {
+        state.merchants = normalizeList(mRes.value, ["merchants", "data", "items"]).map(
+          normalizeMerchant
+        );
         window.DROPPAY_MERCHANTS = state.merchants;
       }
-      if (pRes.status === "fulfilled") {
+      if (pRes.status === "fulfilled" && pRes.value) {
         state.products = normalizeList(pRes.value, ["products", "data", "items"]);
         window.DROPPAY_PRODUCTS = state.products;
       }
-      if (oRes.status === "fulfilled") {
+      if (oRes.status === "fulfilled" && oRes.value) {
         state.orders = normalizeList(oRes.value, ["orders", "data", "items"]);
         window.DROPPAY_ORDERS = state.orders;
       }
       if (cRes.status === "fulfilled" && cRes.value) {
         const cfg = cRes.value.config || cRes.value;
-        state.config = { ...state.config, ...cfg };
+        const pay = cfg.paymentAccount || {};
+        state.config = {
+          ...state.config,
+          ...cfg,
+          bankName: cfg.bankName || pay.bankName || state.config.bankName,
+          accountName: cfg.accountName || pay.accountName || state.config.accountName,
+          accountNumber: cfg.accountNumber || pay.accountNumber || state.config.accountNumber
+        };
         window.DROPPAY_CONFIG = state.config;
       }
-      if (rRes.status === "fulfilled") {
+      if (rRes.status === "fulfilled" && rRes.value) {
         state.riders = normalizeList(rRes.value, ["riders", "data", "items"]);
       }
-      if (prRes.status === "fulfilled") {
+      if (prRes.status === "fulfilled" && prRes.value) {
         state.passwordResets = normalizeList(prRes.value, ["requests", "resets", "data", "items"]);
       }
 
-      const failed = results.filter((r) => r.status === "rejected");
-      if (failed.length === results.length) {
-        state.lastError = failed[0].reason?.message || "Failed to load admin data from server.";
+      if (mRes.status === "rejected" && !state.merchants.length) {
+        state.lastError = mRes.reason?.message || "Failed to load merchants.";
       }
     } catch (err) {
       state.lastError = err?.message || "Sync error.";
@@ -260,27 +326,12 @@
       } catch (_) {}
     }
     clearAdminSession();
+    unsupportedPaths.clear();
     state.merchants = [];
     state.products = [];
     state.orders = [];
     state.riders = [];
     state.passwordResets = [];
-  }
-
-  function getOrderMerchantEarnings(order, productMap, deliveryFeeFallback) {
-    const explicitPrice = Number(order.unitPrice ?? order.productPrice);
-    if (Number.isFinite(explicitPrice) && explicitPrice > 0) {
-      const qty = Number(order.quantity || 1);
-      return explicitPrice * (Number.isFinite(qty) && qty > 0 ? qty : 1);
-    }
-    const prod = productMap.get(order.productId);
-    if (prod && Number.isFinite(Number(prod.price))) {
-      const qty = Number(order.quantity || 1);
-      return Number(prod.price) * (Number.isFinite(qty) && qty > 0 ? qty : 1);
-    }
-    const total = Number(order.totalPrice || 0);
-    const fee = Number(order.deliveryFee ?? deliveryFeeFallback ?? 0);
-    return Math.max(0, total - fee);
   }
 
   function formatPayoutAccount(merchant) {
@@ -504,6 +555,7 @@
       try {
         await loginAdminWithBackend(email, pass);
         adminPassword.value = "";
+        unsupportedPaths.clear();
         await syncFromBackend();
         renderApp();
       } catch (err) {
@@ -556,20 +608,19 @@
       if (!btn) return;
       const id = btn.getAttribute("data-merchant-id");
       const action = btn.getAttribute("data-action");
+      const encId = encodeURIComponent(id);
 
+      btn.disabled = true;
       try {
         if (action === "approve" || action === "activate") {
-          await apiRequest(`/api/admin/merchants/${encodeURIComponent(id)}/status`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: "active" })
-          });
+          await apiRequest(`/api/admin/merchants/${encId}/approve`, { method: "PATCH" });
         } else if (action === "suspend") {
-          await apiRequest(`/api/admin/merchants/${encodeURIComponent(id)}/status`, {
+          await apiRequest(`/api/admin/merchants/${encId}/reject`, {
             method: "PATCH",
-            body: JSON.stringify({ status: "suspended" })
+            body: JSON.stringify({ reason: "Rejected / suspended by admin" })
           });
         } else if (action === "approve_edit" || action === "reject_edit") {
-          await apiRequest(`/api/admin/merchants/${encodeURIComponent(id)}/edit-request`, {
+          await apiRequest(`/api/admin/merchants/${encId}/edit-request`, {
             method: "POST",
             body: JSON.stringify({ action })
           });
@@ -578,6 +629,8 @@
         renderDashboard();
       } catch (err) {
         alert(err.message || "Failed to update merchant.");
+      } finally {
+        btn.disabled = false;
       }
     });
   }
@@ -713,7 +766,8 @@
         deliveryFee: Math.round(fee),
         bankName,
         accountName,
-        accountNumber
+        accountNumber,
+        paymentAccount: { bankName, accountName, accountNumber }
       };
 
       try {
@@ -740,7 +794,6 @@
     resetDemoDataBtn.addEventListener("click", () => {
       const ok = confirm("Clear local browser cache keys only? (Server SQLite data is not deleted.)");
       if (!ok) return;
-
       [
         MERCHANTS_KEY,
         PRODUCTS_KEY,
@@ -766,8 +819,10 @@
     const orders = state.orders;
     const config = state.config;
 
-    const pendingCount = merchants.filter((m) => (m.status || "active") === "pending").length;
-    const activeCount = merchants.filter((m) => (m.status || "active") === "active").length;
+    const pendingCount = merchants.filter((m) => (m.status || "pending") === "pending").length;
+    const activeCount = merchants.filter((m) =>
+      ["active", "approved"].includes(String(m.status || "").toLowerCase())
+    ).length;
 
     if (statPendingMerchants) statPendingMerchants.textContent = pendingCount;
     if (statActiveMerchants) statActiveMerchants.textContent = activeCount;
@@ -787,7 +842,6 @@
     const productMap = new Map(products.map((p) => [p.id, p]));
     const orders = state.orders;
     const config = state.config;
-    const deliveryFeeFallback = Number(config.deliveryFee || 0);
 
     renderRiderManager(riders, orders);
     renderPasswordResets();
@@ -802,8 +856,14 @@
     const payoutFilter = merchantPayoutFilter ? merchantPayoutFilter.value : "all";
 
     const filteredMerchants = merchants.filter((m) => {
-      const status = m.status || "active";
-      if (statusFilter !== "all" && status !== statusFilter) return false;
+      const status = m.status || "pending";
+      if (statusFilter !== "all") {
+        if (statusFilter === "active") {
+          if (!["active", "approved"].includes(status)) return false;
+        } else if (status !== statusFilter) {
+          return false;
+        }
+      }
 
       const p = m.payoutAccount || {};
       const hasPayout = Boolean(
@@ -831,8 +891,9 @@
       } else {
         merchantsBody.innerHTML = filteredMerchants
           .map((m) => {
-            const status = m.status || "active";
-            const pillClass = status === "active" ? "pill-in" : "pill-out";
+            const status = m.status || "pending";
+            const isApproved = ["active", "approved"].includes(status);
+            const pillClass = isApproved ? "pill-in" : "pill-out";
             const pendingReq = getPendingEditRequest(m);
 
             const actions = [];
@@ -841,7 +902,7 @@
                 `<button type="button" class="btn-copy btn-approve" data-merchant-id="${escapeHtml(m.id)}" data-action="approve">Approve</button>`,
                 `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="suspend">Reject / Suspend</button>`
               );
-            } else if (status === "active") {
+            } else if (isApproved) {
               actions.push(
                 `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="suspend">Suspend</button>`
               );
@@ -888,7 +949,6 @@
             const canDelete = currentStatus === "Cancelled";
             const statusPillClass = currentStatus === "Cancelled" ? "pill-out" : "pill-in";
             const qty = Math.max(1, Number(o.quantity || 1));
-            const merchantEarnings = getOrderMerchantEarnings(o, productMap, deliveryFeeFallback);
             const isSettled = o.payoutStatus === "settled";
 
             const options = ORDER_STATUSES.map(
@@ -988,18 +1048,8 @@
   }
 
   renderApp();
-
-  setInterval(async () => {
-    if (!isAdminLoggedIn() || document.visibilityState !== "visible") return;
-    const el = document.activeElement;
-    const isTyping = el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
-    if (isTyping) return;
-    await syncFromBackend();
-    renderDashboard();
-  }, 8000);
 })();
 
-// Connect Admin order rows/cards to Dispute & Proof Review panel (reads live window state first)
 (function wireAdminDisputePanel() {
   if (typeof window.renderDisputePreview !== "function") return;
 
