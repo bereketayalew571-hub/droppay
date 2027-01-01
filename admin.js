@@ -8,6 +8,8 @@
   const RIDERS_KEY = "droppay_riders";
   const PASSWORD_RESETS_KEY = "droppay_password_resets";
 
+  const AUTO_SYNC_INTERVAL_MS = 5000;
+
   const isLocal =
     window.location.hostname === "localhost" ||
     window.location.hostname === "127.0.0.1";
@@ -43,7 +45,8 @@
       accountNumber: "1000000000000"
     },
     loading: false,
-    lastError: ""
+    lastError: "",
+    lastSyncedAt: null
   };
 
   const loginSection = document.getElementById("adminLoginSection");
@@ -76,6 +79,10 @@
   const configStatusMsg = document.getElementById("configStatusMsg");
   const resetDemoDataBtn = document.getElementById("resetDemoDataBtn");
 
+  let autoSyncTimer = null;
+  let isSyncInFlight = false;
+  let pendingRenderAfterEdit = false;
+
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -89,6 +96,66 @@
     const digits = String(raw || "").replace(/\D/g, "");
     if (digits.startsWith("251") && digits.length === 12) return "0" + digits.slice(3);
     return digits;
+  }
+
+  function ensureLiveSyncBadge() {
+    if (!dashboardSection || document.getElementById("adminLiveSyncBar")) return null;
+    const bar = document.createElement("div");
+    bar.id = "adminLiveSyncBar";
+    bar.style.cssText =
+      "display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:0 0 14px; padding:8px 12px; border-radius:8px; background:rgba(15,118,110,0.08); font-size:0.88rem;";
+    bar.innerHTML = `
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="adminLiveDot" style="width:9px; height:9px; border-radius:50%; background:#0f766e; display:inline-block;"></span>
+        <strong id="adminLiveLabel">Live Auto-Sync</strong>
+        <span id="adminSyncTimestamp" class="muted-label">Waiting for first sync...</span>
+      </div>
+      <button type="button" id="adminManualSyncBtn" class="btn-copy">Sync Now</button>
+    `;
+    dashboardSection.insertBefore(bar, dashboardSection.firstChild);
+
+    bar.querySelector("#adminManualSyncBtn")?.addEventListener("click", () => {
+      runAutoSync({ force: true });
+    });
+    return bar;
+  }
+
+  function setLiveSyncStatus(mode, text) {
+    ensureLiveSyncBadge();
+    const dot = document.getElementById("adminLiveDot");
+    const label = document.getElementById("adminLiveLabel");
+    const ts = document.getElementById("adminSyncTimestamp");
+    if (dot) {
+      if (mode === "paused") dot.style.background = "#d97706";
+      else if (mode === "error") dot.style.background = "#dc2626";
+      else if (mode === "syncing") dot.style.background = "#2563eb";
+      else dot.style.background = "#0f766e";
+    }
+    if (label) {
+      label.textContent =
+        mode === "paused"
+          ? "Paused (editing)"
+          : mode === "error"
+            ? "Sync issue"
+            : mode === "syncing"
+              ? "Syncing..."
+              : "Live Auto-Sync";
+    }
+    if (ts && text) ts.textContent = text;
+  }
+
+  function isUserEditingAdminControls() {
+    const active = document.activeElement;
+    if (!active || !dashboardSection || !dashboardSection.contains(active)) return false;
+    const tag = active.tagName;
+    if (!["SELECT", "INPUT", "TEXTAREA"].includes(tag)) return false;
+    if (active.id === "adminMerchantSearch") return false;
+    return Boolean(
+      active.closest("#adminOrdersBody") ||
+        active.closest("#adminMerchantsBody") ||
+        active.closest("#adminRiderManager") ||
+        active.closest("#adminConfigForm")
+    );
   }
 
   function getAdminToken() {
@@ -294,10 +361,63 @@
       if (mRes.status === "rejected" && !state.merchants.length) {
         state.lastError = mRes.reason?.message || "Failed to load merchants.";
       }
+
+      state.lastSyncedAt = new Date();
+      setLiveSyncStatus(
+        state.lastError ? "error" : "live",
+        state.lastError
+          ? state.lastError
+          : `Synced ${state.lastSyncedAt.toLocaleTimeString()}`
+      );
     } catch (err) {
       state.lastError = err?.message || "Sync error.";
+      setLiveSyncStatus("error", state.lastError);
     } finally {
       state.loading = false;
+    }
+  }
+
+  async function runAutoSync({ force = false } = {}) {
+    if (!isAdminLoggedIn() || isSyncInFlight) return;
+    if (!force && document.hidden) return;
+    if (!force && isUserEditingAdminControls()) {
+      pendingRenderAfterEdit = true;
+      setLiveSyncStatus(
+        "paused",
+        state.lastSyncedAt
+          ? `Synced ${state.lastSyncedAt.toLocaleTimeString()} • will apply after edit`
+          : "Waiting for edit to finish"
+      );
+      return;
+    }
+
+    isSyncInFlight = true;
+    setLiveSyncStatus("syncing", "Refreshing orders & merchants...");
+    try {
+      await syncFromBackend();
+      if (isUserEditingAdminControls()) {
+        pendingRenderAfterEdit = true;
+        renderStats();
+      } else {
+        pendingRenderAfterEdit = false;
+        renderDashboard();
+      }
+    } finally {
+      isSyncInFlight = false;
+    }
+  }
+
+  function startAutoSync() {
+    stopAutoSync();
+    autoSyncTimer = window.setInterval(() => {
+      runAutoSync({ force: false });
+    }, AUTO_SYNC_INTERVAL_MS);
+  }
+
+  function stopAutoSync() {
+    if (autoSyncTimer) {
+      clearInterval(autoSyncTimer);
+      autoSyncTimer = null;
     }
   }
 
@@ -316,6 +436,8 @@
   }
 
   async function logoutAdminBackend() {
+    stopAutoSync();
+    pendingRenderAfterEdit = false;
     const token = getAdminToken();
     if (token) {
       try {
@@ -332,6 +454,7 @@
     state.orders = [];
     state.riders = [];
     state.passwordResets = [];
+    state.lastSyncedAt = null;
   }
 
   function formatPayoutAccount(merchant) {
@@ -576,6 +699,7 @@
   window.addEventListener("droppay:unauthorized", (e) => {
     const detail = e && e.detail;
     if (detail && detail.role === "admin") {
+      stopAutoSync();
       clearAdminSession();
       if (loginError) loginError.textContent = "Session expired. Please sign in again.";
       renderApp();
@@ -833,6 +957,7 @@
   }
 
   function renderDashboard() {
+    ensureLiveSyncBadge();
     renderStats();
 
     const merchants = state.merchants;
@@ -1033,6 +1158,31 @@
     }
   }
 
+  document.addEventListener("focusout", () => {
+    if (!pendingRenderAfterEdit || !isAdminLoggedIn()) return;
+    setTimeout(() => {
+      if (!isUserEditingAdminControls() && pendingRenderAfterEdit) {
+        pendingRenderAfterEdit = false;
+        renderDashboard();
+        if (state.lastSyncedAt) {
+          setLiveSyncStatus("live", `Synced ${state.lastSyncedAt.toLocaleTimeString()}`);
+        }
+      }
+    }, 150);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && isAdminLoggedIn()) {
+      runAutoSync({ force: true });
+    }
+  });
+
+  window.addEventListener("focus", () => {
+    if (isAdminLoggedIn()) {
+      runAutoSync({ force: false });
+    }
+  });
+
   async function renderApp() {
     if (isAdminLoggedIn()) {
       if (loginSection) loginSection.style.display = "none";
@@ -1040,7 +1190,9 @@
       if (logoutBtn) logoutBtn.style.display = "inline-block";
       await syncFromBackend();
       renderDashboard();
+      startAutoSync();
     } else {
+      stopAutoSync();
       if (loginSection) loginSection.style.display = "block";
       if (dashboardSection) dashboardSection.style.display = "none";
       if (logoutBtn) logoutBtn.style.display = "none";
