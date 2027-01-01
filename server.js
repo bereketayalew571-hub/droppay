@@ -1265,7 +1265,26 @@ app.post("/api/merchant/orders/:orderId/prepare", requireRole("merchant", "admin
   if (!result) return res.status(404).json({ error: "Order not found" });
   res.json({ ok: true, order: result.order });
 });
+app.post("/api/admin/orders/:orderId/assign", requireRole("admin"), (req, res) => {
+  const targetId = String(req.params.orderId || "").trim();
+  const row = stmtOrderByIdLower.get(targetId);
+  const order = row ? hydrateOrder(row) : null;
+  if (!order) return res.status(404).json({ error: "Order not found" });
 
+  const riderId = String(req.body?.riderId || "").trim();
+  const rider = riderId ? stmtRiderById.get(riderId) : null;
+  const now = new Date().toISOString();
+
+  saveOrderRecord({
+    ...order,
+    riderId: rider ? rider.id : riderId,
+    riderName: rider ? rider.name : String(req.body?.riderName || "").trim(),
+    riderPhone: rider ? rider.phone : cleanPhone(req.body?.riderPhone || ""),
+    updatedAt: now
+  }, false);
+
+  res.json({ ok: true, id: order.id });
+});
 const disputeTx = db.transaction((targetId, body) => {
   const { decision, fault, allowWithoutProof } = body || {};
   const row = stmtOrderByIdLower.get(targetId);
