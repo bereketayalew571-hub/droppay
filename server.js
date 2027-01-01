@@ -1265,26 +1265,54 @@ app.post("/api/merchant/orders/:orderId/prepare", requireRole("merchant", "admin
   if (!result) return res.status(404).json({ error: "Order not found" });
   res.json({ ok: true, order: result.order });
 });
-app.post("/api/admin/orders/:orderId/assign", requireRole("admin"), (req, res) => {
-  const targetId = String(req.params.orderId || "").trim();
+
+function assignOrderRider(targetId, body = {}) {
   const row = stmtOrderByIdLower.get(targetId);
   const order = row ? hydrateOrder(row) : null;
-  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (!order) return null;
 
-  const riderId = String(req.body?.riderId || "").trim();
+  const riderId = String(body.riderId || body.rider_id || "").trim();
   const rider = riderId ? stmtRiderById.get(riderId) : null;
   const now = new Date().toISOString();
+  const isUnassign = !riderId && !body.riderName && !body.riderPhone;
 
-  saveOrderRecord({
+  const updated = {
     ...order,
-    riderId: rider ? rider.id : riderId,
-    riderName: rider ? rider.name : String(req.body?.riderName || "").trim(),
-    riderPhone: rider ? rider.phone : cleanPhone(req.body?.riderPhone || ""),
+    riderId: isUnassign ? "" : (rider ? rider.id : riderId),
+    riderName: isUnassign ? "" : (rider ? rider.name : String(body.riderName || "").trim()),
+    riderPhone: isUnassign ? "" : (rider ? rider.phone : cleanPhone(body.riderPhone || "")),
+    batchId: body.batchId !== undefined ? body.batchId : order.batchId,
     updatedAt: now
-  }, false);
+  };
 
-  res.json({ ok: true, id: order.id });
+  saveOrderRecord(updated, false);
+  stmtInsertHistory.run({
+    order_id: order.id,
+    status: isUnassign ? "Rider Unassigned" : "Rider Assigned",
+    note: isUnassign ? "Removed rider assignment" : `Assigned to ${updated.riderName || updated.riderPhone || riderId}`,
+    created_at: now
+  });
+
+  return hydrateOrder(stmtOrderByIdLower.get(order.id));
+}
+
+app.post("/api/admin/orders/assign-rider", requireRole("admin"), (req, res) => {
+  const body = req.body || {};
+  const targetId = String(body.orderId || body.order_id || "").trim();
+  if (!isValidOrderId(targetId)) return res.status(400).json({ error: "Invalid orderId format" });
+  const order = assignOrderRider(targetId, body);
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  res.json({ ok: true, id: order.id, order });
 });
+
+app.post("/api/admin/orders/:orderId/assign", requireRole("admin"), (req, res) => {
+  const targetId = String(req.params.orderId || "").trim();
+  if (!isValidOrderId(targetId)) return res.status(400).json({ error: "Invalid orderId format" });
+  const order = assignOrderRider(targetId, req.body || {});
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  res.json({ ok: true, id: order.id, order });
+});
+
 const disputeTx = db.transaction((targetId, body) => {
   const { decision, fault, allowWithoutProof } = body || {};
   const row = stmtOrderByIdLower.get(targetId);
