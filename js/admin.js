@@ -1068,8 +1068,14 @@
           .map((o) => {
             const orderCode = o.orderId || o.id;
             const prod = productMap.get(o.productId);
-            const merch = prod ? merchantMap.get(prod.merchantId) : null;
-            const merchantLabel = merch ? merch.name : "Marketplace";
+            const merch =
+  (o.merchantId && merchantMap.get(o.merchantId)) ||
+  (prod && merchantMap.get(prod.merchantId)) ||
+  null;
+const merchantLabel = merch ? merch.name : "Marketplace";
+const payoutSummaryHtml = merch
+  ? formatPayoutAccount(merch)
+  : `<span class="muted-label">No merchant payout info</span>`;
             const currentStatus = o.status || "Pending Confirmation";
             const canDelete = currentStatus === "Cancelled";
             const statusPillClass = currentStatus === "Cancelled" ? "pill-out" : "pill-in";
@@ -1112,6 +1118,7 @@
                   <strong>${escapeHtml(merchantLabel)}</strong><br />
                   ${escapeHtml(o.productName)} <span class="muted-label">(${escapeHtml(o.size || "—")} × ${qty})</span>
                 </td>
+                <div style="margin-top:6px;">${payoutSummaryHtml}</div>
                 <td>
                   ${escapeHtml(o.customerName)}<br />
                   <span class="muted-label">${escapeHtml(o.customerPhone)} • ${escapeHtml(o.customerAddress)}</span>
