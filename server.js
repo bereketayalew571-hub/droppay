@@ -1312,7 +1312,33 @@ app.post("/api/admin/orders/:orderId/assign", requireRole("admin"), (req, res) =
   if (!order) return res.status(404).json({ error: "Order not found" });
   res.json({ ok: true, id: order.id, order });
 });
+app.post("/api/admin/orders/:orderId/payout", requireRole("admin"), (req, res) => {
+  const targetId = String(req.params.orderId || "").trim();
+  if (!isValidOrderId(targetId)) return res.status(400).json({ error: "Invalid orderId format" });
 
+  const row = stmtOrderByIdLower.get(targetId);
+  const order = row ? hydrateOrder(row) : null;
+  if (!order) return res.status(404).json({ error: "Order not found" });
+
+  const now = new Date().toISOString();
+  const payoutStatus = String((req.body && req.body.payoutStatus) || "settled").trim();
+
+  saveOrderRecord({
+    ...order,
+    payoutStatus,
+    paidAt: now,
+    updatedAt: now
+  }, false);
+
+  stmtInsertHistory.run({
+    order_id: order.id,
+    status: "Paid / Settled",
+    note: `Marked paid (${payoutStatus}) by admin`,
+    created_at: now
+  });
+
+  res.json({ ok: true, id: order.id, payoutStatus });
+});
 const disputeTx = db.transaction((targetId, body) => {
   const { decision, fault, allowWithoutProof } = body || {};
   const row = stmtOrderByIdLower.get(targetId);
