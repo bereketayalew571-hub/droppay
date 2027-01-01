@@ -9,14 +9,40 @@
   const PASSWORD_RESETS_KEY = "droppay_password_resets";
 
   const isLocal =
-  window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1";
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
 
-const API_BASE_URL = String(
-  window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
-).replace(/\/+$/, "");
+  const API_BASE_URL = String(
+    window.DROPPAY_API_BASE || (isLocal ? "http://localhost:4000" : "")
+  ).replace(/\/+$/, "");
 
-  const DEFAULT_RIDERS = [];
+  const ORDER_STATUSES = [
+    "Pending Confirmation",
+    "Confirmed",
+    "Preparing by Merchant",
+    "Picked Up by Rider",
+    "Out for Delivery",
+    "Dispatched",
+    "Delivered",
+    "Delivery Failed",
+    "Cancelled"
+  ];
+
+  const state = {
+    merchants: [],
+    products: [],
+    orders: [],
+    riders: [],
+    passwordResets: [],
+    config: {
+      deliveryFee: 150,
+      bankName: "Commercial Bank of Ethiopia",
+      accountName: "DropPay Technologies",
+      accountNumber: "1000000000000"
+    },
+    loading: false,
+    lastError: ""
+  };
 
   const loginSection = document.getElementById("adminLoginSection");
   const dashboardSection = document.getElementById("adminDashboardSection");
@@ -48,18 +74,6 @@ const API_BASE_URL = String(
   const configStatusMsg = document.getElementById("configStatusMsg");
   const resetDemoDataBtn = document.getElementById("resetDemoDataBtn");
 
-  const ORDER_STATUSES = [
-    "Pending Confirmation",
-    "Confirmed",
-    "Preparing by Merchant",
-    "Picked Up by Rider",
-    "Out for Delivery",
-    "Dispatched",
-    "Delivered",
-    "Delivery Failed",
-    "Cancelled"
-  ];
-
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -67,17 +81,6 @@ const API_BASE_URL = String(
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
-  }
-
-  function readJson(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return fallback;
-      const parsed = JSON.parse(raw);
-      return parsed ?? fallback;
-    } catch (_) {
-      return fallback;
-    }
   }
 
   function cleanPhone(raw) {
@@ -88,9 +91,14 @@ const API_BASE_URL = String(
 
   function getAdminToken() {
     if (typeof getDropPaySessionToken === "function") {
-      return String(getDropPaySessionToken("admin") || "").trim();
+      const t = String(getDropPaySessionToken("admin") || "").trim();
+      if (t) return t;
     }
-    return String(localStorage.getItem("droppay_admin_token") || "").trim();
+    return String(
+      localStorage.getItem("droppay_admin_token") ||
+        sessionStorage.getItem("droppay_admin_token") ||
+        ""
+    ).trim();
   }
 
   function setAdminSession(payload) {
@@ -135,6 +143,156 @@ const API_BASE_URL = String(
     }
   }
 
+  async function apiRequest(path, options = {}) {
+    const token = getAdminToken();
+    const headers = {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {})
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers
+    });
+
+    if (res.status === 401) {
+      window.dispatchEvent(
+        new CustomEvent("droppay:unauthorized", { detail: { role: "admin" } })
+      );
+      throw new Error("Admin session expired.");
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(
+        data.error || data.message || `Request failed (${res.status})`
+      );
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  async function apiRequestWithFallback(requests) {
+    let lastErr = null;
+    for (const req of requests) {
+      try {
+        return await apiRequest(req.path, req.options);
+      } catch (err) {
+        lastErr = err;
+        if (err && (err.status === 404 || err.status === 405)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr || new Error("Request failed (404)");
+  }
+
+  function normalizeList(payload, keys) {
+    if (Array.isArray(payload)) return payload;
+    for (const k of keys) {
+      if (payload && Array.isArray(payload[k])) return payload[k];
+    }
+    return [];
+  }
+
+  function normalizeMerchant(m) {
+    const p = m.payoutAccount || {};
+    const bankName = p.bankName || m.bank_name || "";
+    const accountName = p.accountName || m.account_holder || "";
+    const accountNumber = p.accountNumber || m.account_number || "";
+    const method = p.method || m.payout_method || "Bank Transfer";
+
+    let pendingEditRequest = m.pendingEditRequest || null;
+    if (!pendingEditRequest && m.pending_edit_json) {
+      try {
+        pendingEditRequest = JSON.parse(m.pending_edit_json);
+      } catch (_) {}
+    }
+
+    return {
+      ...m,
+      name: m.name || m.store_name || m.storeName || m.id,
+      status: m.status || "pending",
+      payoutAccount:
+        bankName || accountNumber || accountName
+          ? { method, bankName, accountName, accountNumber }
+          : null,
+      pendingEditRequest
+    };
+  }
+
+  async function syncFromBackend() {
+    if (!isAdminLoggedIn()) return;
+    state.loading = true;
+    state.lastError = "";
+
+    try {
+      const results = await Promise.allSettled([
+        apiRequest("/api/admin/merchants"),
+        apiRequestWithFallback([
+          { path: "/api/admin/products" },
+          { path: "/api/products" }
+        ]),
+        apiRequestWithFallback([
+          { path: "/api/admin/orders" },
+          { path: "/api/orders" }
+        ]),
+        apiRequestWithFallback([
+          { path: "/api/admin/config" },
+          { path: "/api/config" }
+        ]),
+        apiRequest("/api/admin/riders"),
+        apiRequest("/api/admin/password-resets")
+      ]);
+
+      const [mRes, pRes, oRes, cRes, rRes, prRes] = results;
+
+      if (mRes.status === "fulfilled") {
+        state.merchants = normalizeList(mRes.value, ["merchants", "data", "items"]).map(
+          normalizeMerchant
+        );
+        window.DROPPAY_MERCHANTS = state.merchants;
+      }
+      if (pRes.status === "fulfilled") {
+        state.products = normalizeList(pRes.value, ["products", "data", "items"]);
+        window.DROPPAY_PRODUCTS = state.products;
+      }
+      if (oRes.status === "fulfilled") {
+        state.orders = normalizeList(oRes.value, ["orders", "data", "items"]);
+        window.DROPPAY_ORDERS = state.orders;
+      }
+      if (cRes.status === "fulfilled" && cRes.value) {
+        const cfg = cRes.value.config || cRes.value;
+        const pay = cfg.paymentAccount || {};
+        state.config = {
+          ...state.config,
+          ...cfg,
+          bankName: cfg.bankName || pay.bankName || state.config.bankName,
+          accountName: cfg.accountName || pay.accountName || state.config.accountName,
+          accountNumber: cfg.accountNumber || pay.accountNumber || state.config.accountNumber
+        };
+        window.DROPPAY_CONFIG = state.config;
+      }
+      if (rRes.status === "fulfilled") {
+        state.riders = normalizeList(rRes.value, ["riders", "data", "items"]);
+      }
+      if (prRes.status === "fulfilled") {
+        state.passwordResets = normalizeList(prRes.value, ["requests", "resets", "data", "items"]);
+      }
+
+      if (mRes.status === "rejected" && !state.merchants.length) {
+        state.lastError = mRes.reason?.message || "Failed to load merchants.";
+      }
+    } catch (err) {
+      state.lastError = err?.message || "Sync error.";
+    } finally {
+      state.loading = false;
+    }
+  }
+
   async function loginAdminWithBackend(email, password) {
     const res = await fetch(`${API_BASE_URL}/api/auth/admin/login`, {
       method: "POST",
@@ -157,85 +315,14 @@ const API_BASE_URL = String(
           method: "POST",
           headers: { Authorization: `Bearer ${token}` }
         });
-      } catch (_) {
-        // Ignore network errors during logout
-      }
+      } catch (_) {}
     }
     clearAdminSession();
-  }
-
-  function getRiders() {
-    const stored = readJson(RIDERS_KEY, null);
-    if (Array.isArray(stored) && stored.length) return stored;
-    localStorage.setItem(RIDERS_KEY, JSON.stringify(DEFAULT_RIDERS));
-    return DEFAULT_RIDERS;
-  }
-
-  function saveRiders(list) {
-    localStorage.setItem(RIDERS_KEY, JSON.stringify(list));
-  }
-
-  function getMerchants() {
-    const stored = readJson(MERCHANTS_KEY, null);
-    if (Array.isArray(stored) && stored.length) return stored;
-    return Array.isArray(window.DROPPAY_MERCHANTS) ? window.DROPPAY_MERCHANTS : [];
-  }
-
-  function saveMerchants(list) {
-    localStorage.setItem(MERCHANTS_KEY, JSON.stringify(list));
-    window.DROPPAY_MERCHANTS = list;
-  }
-
-  function getPasswordResets() {
-    const list = readJson(PASSWORD_RESETS_KEY, []);
-    return Array.isArray(list) ? list : [];
-  }
-
-  function savePasswordResets(list) {
-    localStorage.setItem(PASSWORD_RESETS_KEY, JSON.stringify(list));
-  }
-
-  function generateTempPassword() {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let out = "DP-";
-    for (let i = 0; i < 6; i += 1) {
-      out += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return out;
-  }
-
-  function getProducts() {
-    const stored = readJson(PRODUCTS_KEY, null);
-    if (Array.isArray(stored)) return stored;
-    return Array.isArray(window.DROPPAY_PRODUCTS) ? window.DROPPAY_PRODUCTS : [];
-  }
-
-  function saveProducts(list) {
-    localStorage.setItem(PRODUCTS_KEY, JSON.stringify(list));
-    window.DROPPAY_PRODUCTS = list;
-  }
-
-  function getOrders() {
-    return readJson(ORDERS_KEY, []);
-  }
-
-  function saveOrders(list) {
-    localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
-  }
-
-  function getConfig() {
-    const fallback = window.DROPPAY_CONFIG || {
-      deliveryFee: 150,
-      bankName: "Commercial Bank of Ethiopia",
-      accountName: "DropPay Technologies",
-      accountNumber: "1000000000000"
-    };
-    return { ...fallback, ...readJson(CONFIG_KEY, {}) };
-  }
-
-  function saveConfig(cfg) {
-    localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
-    window.DROPPAY_CONFIG = cfg;
+    state.merchants = [];
+    state.products = [];
+    state.orders = [];
+    state.riders = [];
+    state.passwordResets = [];
   }
 
   function getOrderMerchantEarnings(order, productMap, deliveryFeeFallback) {
@@ -244,13 +331,11 @@ const API_BASE_URL = String(
       const qty = Number(order.quantity || 1);
       return explicitPrice * (Number.isFinite(qty) && qty > 0 ? qty : 1);
     }
-
     const prod = productMap.get(order.productId);
     if (prod && Number.isFinite(Number(prod.price))) {
       const qty = Number(order.quantity || 1);
       return Number(prod.price) * (Number.isFinite(qty) && qty > 0 ? qty : 1);
     }
-
     const total = Number(order.totalPrice || 0);
     const fee = Number(order.deliveryFee ?? deliveryFeeFallback ?? 0);
     return Math.max(0, total - fee);
@@ -273,7 +358,6 @@ const API_BASE_URL = String(
     return req;
   }
 
-  // Ensure Rider Management section exists inside admin dashboard
   function ensureRiderManagerSection() {
     if (!dashboardSection || document.getElementById("adminRiderManager")) return null;
     const section = document.createElement("section");
@@ -282,7 +366,7 @@ const API_BASE_URL = String(
     section.style.marginTop = "24px";
     section.innerHTML = `
       <h2 style="margin-top:0;">Delivery Riders</h2>
-      <p class="muted-label">Add riders or toggle availability. Batch assignments in Orders automatically sync to the rider portal.</p>
+      <p class="muted-label">Add riders or toggle availability. Batch assignments in Orders sync to the backend.</p>
       <form id="addRiderForm" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; margin-bottom:14px;">
         <input type="text" id="riderNameInput" placeholder="Rider Name" required />
         <input type="text" id="riderPhoneInput" placeholder="Phone (09...)" required />
@@ -297,7 +381,7 @@ const API_BASE_URL = String(
     const addForm = section.querySelector("#addRiderForm");
     const msgEl = section.querySelector("#adminRiderMsg");
 
-    addForm.addEventListener("submit", (e) => {
+    addForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const name = section.querySelector("#riderNameInput").value.trim();
       const phone = cleanPhone(section.querySelector("#riderPhoneInput").value);
@@ -309,37 +393,39 @@ const API_BASE_URL = String(
         return;
       }
 
-      const riders = getRiders();
-      if (riders.some((r) => cleanPhone(r.phone) === phone)) {
+      try {
+        await apiRequest("/api/admin/riders", {
+          method: "POST",
+          body: JSON.stringify({ name, phone, pin, active: true })
+        });
+        addForm.reset();
+        msgEl.style.color = "#0f766e";
+        msgEl.textContent = `Added rider ${name}.`;
+        await syncFromBackend();
+        renderDashboard();
+      } catch (err) {
         msgEl.style.color = "#b91c1c";
-        msgEl.textContent = "A rider with this phone number already exists.";
-        return;
+        msgEl.textContent = err.message || "Failed to add rider.";
       }
-
-      riders.push({
-        id: "rider_" + Date.now(),
-        name,
-        phone,
-        pin,
-        active: true
-      });
-      saveRiders(riders);
-      addForm.reset();
-      msgEl.style.color = "#0f766e";
-      msgEl.textContent = `Added rider ${name}.`;
-      renderDashboard();
     });
 
-    section.addEventListener("click", (e) => {
+    section.addEventListener("click", async (e) => {
       const toggleBtn = e.target.closest(".btn-toggle-rider");
       if (!toggleBtn) return;
       const riderId = toggleBtn.getAttribute("data-rider-id");
-      const riders = getRiders();
-      const idx = riders.findIndex((r) => r.id === riderId);
-      if (idx === -1) return;
-      riders[idx].active = riders[idx].active === false ? true : false;
-      saveRiders(riders);
-      renderDashboard();
+      const rider = state.riders.find((r) => String(r.id) === String(riderId));
+      if (!rider) return;
+
+      try {
+        await apiRequest(`/api/admin/riders/${encodeURIComponent(riderId)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ active: rider.active === false ? true : false })
+        });
+        await syncFromBackend();
+        renderDashboard();
+      } catch (err) {
+        alert(err.message || "Failed to update rider.");
+      }
     });
 
     return section;
@@ -350,16 +436,23 @@ const API_BASE_URL = String(
     const listEl = document.getElementById("adminRiderList");
     if (!listEl) return;
 
+    if (!riders.length) {
+      listEl.innerHTML = `<div class="muted-label">No riders configured yet.</div>`;
+      return;
+    }
+
     listEl.innerHTML = riders
       .map((r) => {
         const activeCount = orders.filter(
-          (o) => o.riderId === r.id && !["Delivered", "Cancelled", "Delivery Failed"].includes(o.status || "")
+          (o) =>
+            String(o.riderId || "") === String(r.id) &&
+            !["Delivered", "Cancelled", "Delivery Failed"].includes(o.status || "")
         ).length;
         const isActive = r.active !== false;
         return `
           <div class="info-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <div>
-              <strong>${escapeHtml(r.name)}</strong> • <span class="muted-label">${escapeHtml(r.phone)} (PIN: ${escapeHtml(r.pin)})</span><br />
+              <strong>${escapeHtml(r.name)}</strong> • <span class="muted-label">${escapeHtml(r.phone)}</span><br />
               <span class="muted-label">Active tasks: <strong>${activeCount}</strong> • Status: <strong>${isActive ? "Active" : "Inactive"}</strong></span>
             </div>
             <button type="button" class="btn-copy btn-toggle-rider" data-rider-id="${escapeHtml(r.id)}">
@@ -371,7 +464,6 @@ const API_BASE_URL = String(
       .join("");
   }
 
-  // Ensure Password Reset Requests queue exists inside admin dashboard
   function ensurePasswordResetsSection() {
     if (!dashboardSection || document.getElementById("adminPasswordResetsSection")) return null;
     const section = document.createElement("section");
@@ -380,72 +472,35 @@ const API_BASE_URL = String(
     section.style.marginTop = "24px";
     section.innerHTML = `
       <h2 style="margin-top:0;">Merchant Password Reset Requests</h2>
-      <p class="muted-label">Verify email and phone before issuing a one-time temporary password. Passwords are never shown in plain text for existing accounts.</p>
+      <p class="muted-label">Verify email and phone before issuing a one-time temporary password.</p>
       <div id="adminPasswordResetBanner" class="info-card notice-ok" style="display:none; margin-bottom:12px;"></div>
       <div id="adminPasswordResetList" style="display:flex; flex-direction:column; gap:8px;"></div>
     `;
     dashboardSection.appendChild(section);
 
-    section.addEventListener("click", (e) => {
+    section.addEventListener("click", async (e) => {
       const btn = e.target.closest("button[data-reset-id]");
       if (!btn) return;
       const resetId = btn.getAttribute("data-reset-id");
       const action = btn.getAttribute("data-action");
-      const resets = getPasswordResets();
-      const rIdx = resets.findIndex((r) => r.id === resetId);
-      if (rIdx === -1) return;
-
-      const req = resets[rIdx];
       const banner = document.getElementById("adminPasswordResetBanner");
 
-      if (action === "reject_reset") {
-        resets[rIdx] = { ...req, status: "rejected", resolvedAt: new Date().toISOString() };
-        savePasswordResets(resets);
+      try {
+        const res = await apiRequest(`/api/admin/password-resets/${encodeURIComponent(resetId)}`, {
+          method: "POST",
+          body: JSON.stringify({ action })
+        });
+        if (banner && res && res.tempPassword) {
+          banner.style.display = "block";
+          banner.innerHTML = `One-time temp password: <code>${escapeHtml(res.tempPassword)}</code> — share securely.`;
+        }
+        await syncFromBackend();
         renderDashboard();
-        return;
-      }
-
-      if (action === "approve_reset") {
-        const merchants = getMerchants();
-        const mIdx = merchants.findIndex(
-          (m) =>
-            (req.merchantId && m.id === req.merchantId) ||
-            String(m.email || "").toLowerCase() === String(req.email || "").toLowerCase()
-        );
-        if (mIdx === -1) {
-          if (banner) {
-            banner.style.display = "block";
-            banner.innerHTML = `No matching merchant found for <strong>${escapeHtml(req.email)}</strong>.`;
-          }
-          return;
-        }
-
-        const tempPass = generateTempPassword();
-        merchants[mIdx] = {
-          ...merchants[mIdx],
-          password: tempPass,
-          mustChangePassword: true,
-          passwordResetAt: new Date().toISOString()
-        };
-        saveMerchants(merchants);
-
-        resets[rIdx] = {
-          ...req,
-          status: "approved",
-          resolvedAt: new Date().toISOString()
-        };
-        savePasswordResets(resets);
-
-        const session = readJson("droppay_merchant_session", null);
-        if (session && session.id === merchants[mIdx].id) {
-          localStorage.removeItem("droppay_merchant_session");
-        }
-
+      } catch (err) {
         if (banner) {
           banner.style.display = "block";
-          banner.innerHTML = `One-time temp password for <strong>${escapeHtml(merchants[mIdx].name)}</strong> (${escapeHtml(merchants[mIdx].email)}): <code>${escapeHtml(tempPass)}</code> — share securely and ask them to change it after sign-in.`;
+          banner.innerHTML = escapeHtml(err.message || "Failed to process reset request.");
         }
-        renderDashboard();
       }
     });
 
@@ -457,7 +512,7 @@ const API_BASE_URL = String(
     const listEl = document.getElementById("adminPasswordResetList");
     if (!listEl) return;
 
-    const pending = getPasswordResets().filter((r) => r.status === "pending");
+    const pending = state.passwordResets.filter((r) => r.status === "pending");
     if (!pending.length) {
       listEl.innerHTML = `<div class="muted-label">No pending password reset requests.</div>`;
       return;
@@ -469,7 +524,7 @@ const API_BASE_URL = String(
         <div class="info-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div>
             <strong>${escapeHtml(r.email)}</strong> • <span class="muted-label">${escapeHtml(r.phone || "—")}</span><br />
-            <span class="muted-label">Requested: ${escapeHtml(new Date(r.requestedAt).toLocaleString())}</span>
+            <span class="muted-label">Requested: ${escapeHtml(r.requestedAt ? new Date(r.requestedAt).toLocaleString() : "—")}</span>
           </div>
           <div style="display:flex; gap:6px;">
             <button type="button" class="btn-copy btn-approve" data-reset-id="${escapeHtml(r.id)}" data-action="approve_reset">Issue Temp Password</button>
@@ -481,7 +536,6 @@ const API_BASE_URL = String(
       .join("");
   }
 
-  // Show / Hide password
   if (togglePassBtn && adminPassword) {
     togglePassBtn.addEventListener("click", () => {
       const hidden = adminPassword.type === "password";
@@ -490,7 +544,6 @@ const API_BASE_URL = String(
     });
   }
 
-  // Admin Sign In (Backend session token)
   if (loginForm) {
     loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -509,6 +562,7 @@ const API_BASE_URL = String(
       try {
         await loginAdminWithBackend(email, pass);
         adminPassword.value = "";
+        await syncFromBackend();
         renderApp();
       } catch (err) {
         loginError.textContent = err && err.message ? err.message : "Invalid admin credentials.";
@@ -534,7 +588,6 @@ const API_BASE_URL = String(
     }
   });
 
-  // Tabs
   document.querySelectorAll(".admin-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".admin-tab").forEach((b) => b.classList.remove("active"));
@@ -545,7 +598,6 @@ const API_BASE_URL = String(
     });
   });
 
-  // Merchant Search & Filter Listeners
   [merchantSearch, merchantStatusFilter, merchantPayoutFilter].forEach((el) => {
     if (!el) return;
     el.addEventListener("input", () => {
@@ -556,104 +608,87 @@ const API_BASE_URL = String(
     });
   });
 
-  // Merchant Actions (Approve / Suspend / Reactivate + Approve/Reject Profile Edit)
   if (merchantsBody) {
-    merchantsBody.addEventListener("click", (e) => {
+    merchantsBody.addEventListener("click", async (e) => {
       const btn = e.target.closest("button[data-merchant-id]");
       if (!btn) return;
       const id = btn.getAttribute("data-merchant-id");
       const action = btn.getAttribute("data-action");
+      const encId = encodeURIComponent(id);
 
-      const merchants = getMerchants();
-      const idx = merchants.findIndex((m) => m.id === id);
-      if (idx === -1) return;
-
-      const currentMerchant = merchants[idx];
-
-      if (action === "approve" || action === "activate") {
-        currentMerchant.status = "active";
-      } else if (action === "suspend") {
-        currentMerchant.status = "suspended";
-      } else if (action === "approve_edit") {
-        const req = getPendingEditRequest(currentMerchant);
-        if (req) {
-          merchants[idx] = {
-            ...currentMerchant,
-            email: req.changes.email ?? currentMerchant.email,
-            phone: req.changes.phone ?? currentMerchant.phone,
-            payoutAccount: req.changes.payoutAccount ?? currentMerchant.payoutAccount,
-            pendingEditRequest: null,
-            lastProfileApprovedAt: new Date().toISOString()
-          };
+      try {
+        if (action === "approve" || action === "activate") {
+          await apiRequestWithFallback([
+            { path: `/api/admin/merchants/${encId}/approve`, options: { method: "PATCH" } },
+            { path: `/api/admin/merchants/${encId}/approve`, options: { method: "POST" } },
+            {
+              path: `/api/admin/merchants/${encId}/status`,
+              options: { method: "PATCH", body: JSON.stringify({ status: "approved" }) }
+            }
+          ]);
+        } else if (action === "suspend") {
+          await apiRequestWithFallback([
+            {
+              path: `/api/admin/merchants/${encId}/reject`,
+              options: { method: "PATCH", body: JSON.stringify({ reason: "Rejected / suspended by admin" }) }
+            },
+            {
+              path: `/api/admin/merchants/${encId}/status`,
+              options: { method: "PATCH", body: JSON.stringify({ status: "rejected" }) }
+            }
+          ]);
+        } else if (action === "approve_edit" || action === "reject_edit") {
+          await apiRequest(`/api/admin/merchants/${encId}/edit-request`, {
+            method: "POST",
+            body: JSON.stringify({ action })
+          });
         }
-      } else if (action === "reject_edit") {
-        merchants[idx] = {
-          ...currentMerchant,
-          pendingEditRequest: null,
-          lastProfileRejectedAt: new Date().toISOString()
-        };
+        await syncFromBackend();
+        renderDashboard();
+      } catch (err) {
+        alert(err.message || "Failed to update merchant.");
       }
-
-      saveMerchants(merchants);
-
-      const session = readJson("droppay_merchant_session", null);
-      if (session && session.id === id) {
-        if (merchants[idx].status !== "active") {
-          localStorage.removeItem("droppay_merchant_session");
-        } else {
-          localStorage.setItem("droppay_merchant_session", JSON.stringify(merchants[idx]));
-        }
-      }
-
-      renderDashboard();
     });
   }
 
-  // Order Status Update, Batch/Single Rider Assignment, Copy Order ID, Mark Paid & Delete Cancelled Orders
   if (ordersBody) {
-    ordersBody.addEventListener("change", (e) => {
+    ordersBody.addEventListener("change", async (e) => {
       const riderSelect = e.target.closest(".order-rider-select");
       if (riderSelect) {
         const orderId = riderSelect.getAttribute("data-order-id");
         const batchId = riderSelect.getAttribute("data-batch-id") || "";
         const riderId = riderSelect.value || "";
-        const rider = getRiders().find((r) => r.id === riderId);
-        const orders = getOrders();
-        const now = rider ? new Date().toISOString() : null;
 
-        orders.forEach((o, i) => {
-          const matchesTarget = batchId ? o.batchId === batchId : o.orderId === orderId;
-          if (matchesTarget) {
-            orders[i] = {
-              ...o,
-              riderId: rider ? rider.id : "",
-              riderName: rider ? rider.name : "",
-              riderAssignedAt: now
-            };
-          }
-        });
-
-        saveOrders(orders);
-        renderDashboard();
+        try {
+          await apiRequest("/api/admin/orders/assign-rider", {
+            method: "POST",
+            body: JSON.stringify({ orderId, batchId, riderId })
+          });
+          await syncFromBackend();
+          renderDashboard();
+        } catch (err) {
+          alert(err.message || "Failed to assign rider.");
+        }
         return;
       }
 
       const select = e.target.closest(".order-status-select");
       if (!select) return;
       const orderId = select.getAttribute("data-order-id");
-      const orders = getOrders();
-      const idx = orders.findIndex((o) => o.orderId === orderId);
-      if (idx === -1) return;
 
-      orders[idx].status = select.value;
-      if (select.value !== "Delivered") {
-        orders[idx].payoutStatus = "unpaid";
+      try {
+        await apiRequest(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: select.value })
+        });
+        await syncFromBackend();
+        renderDashboard();
+      } catch (err) {
+        alert(err.message || "Failed to update order status.");
       }
-      saveOrders(orders);
-      renderDashboard();
     });
 
-    ordersBody.addEventListener("click", (e) => {
+    ordersBody.addEventListener("click", async (e) => {
       const copyBtn = e.target.closest(".btn-copy-order");
       if (copyBtn) {
         const code = copyBtn.getAttribute("data-order-id");
@@ -670,65 +705,64 @@ const API_BASE_URL = String(
       const payBtn = e.target.closest(".btn-admin-mark-paid");
       if (payBtn) {
         const orderId = payBtn.getAttribute("data-order-id");
-        const orders = getOrders();
-        const idx = orders.findIndex((o) => o.orderId === orderId);
-        if (idx === -1) return;
-        if (orders[idx].status !== "Delivered") {
-          alert("Mark the order as Delivered before paying the merchant.");
-          return;
+        try {
+          await apiRequest(`/api/admin/orders/${encodeURIComponent(orderId)}/payout`, {
+            method: "POST",
+            body: JSON.stringify({ payoutStatus: "settled" })
+          });
+          await syncFromBackend();
+          renderDashboard();
+        } catch (err) {
+          alert(err.message || "Failed to mark order as paid.");
         }
-        orders[idx].payoutStatus = "settled";
-        orders[idx].settledAt = new Date().toISOString();
-        saveOrders(orders);
-        renderDashboard();
         return;
       }
 
       const delBtn = e.target.closest(".btn-admin-del-order");
       if (!delBtn) return;
       const orderId = delBtn.getAttribute("data-order-id");
-      const orders = getOrders();
-      const target = orders.find((o) => o.orderId === orderId);
+      const target = state.orders.find((o) => String(o.orderId || o.id) === String(orderId));
       if (!target) return;
 
-      const status = target.status || "Pending Confirmation";
-      if (status !== "Cancelled") {
-        alert("Only Cancelled orders can be deleted. Delivered orders stay for records.");
+      if ((target.status || "Pending Confirmation") !== "Cancelled") {
+        alert("Only Cancelled orders can be deleted.");
         return;
       }
+      if (!confirm(`Delete cancelled order ${orderId}?`)) return;
 
-      const ok = confirm(`Delete cancelled order ${orderId}?`);
-      if (!ok) return;
-
-      const updated = orders.filter((o) => o.orderId !== orderId);
-      saveOrders(updated);
-
-      const lastOrder = readJson(LAST_ORDER_KEY, null);
-      if (lastOrder && lastOrder.orderId === orderId) {
-        localStorage.removeItem(LAST_ORDER_KEY);
+      try {
+        await apiRequest(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+          method: "DELETE"
+        });
+        await syncFromBackend();
+        renderDashboard();
+      } catch (err) {
+        alert(err.message || "Failed to delete order.");
       }
-
-      renderDashboard();
     });
   }
 
-  // Product Moderation (Delete)
   if (productsBody) {
-    productsBody.addEventListener("click", (e) => {
+    productsBody.addEventListener("click", async (e) => {
       const delBtn = e.target.closest(".btn-admin-del-prod");
       if (!delBtn) return;
       const id = delBtn.getAttribute("data-id");
-      const updated = getProducts().filter((p) => p.id !== id);
-      saveProducts(updated);
-      renderDashboard();
+      try {
+        await apiRequest(`/api/admin/products/${encodeURIComponent(id)}`, {
+          method: "DELETE"
+        });
+        await syncFromBackend();
+        renderDashboard();
+      } catch (err) {
+        alert(err.message || "Failed to delete product.");
+      }
     });
   }
 
-  // Global Config Save
   if (configForm) {
-    configForm.addEventListener("submit", (e) => {
+    configForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      configStatusMsg.style.color = "";
+      if (configStatusMsg) configStatusMsg.style.color = "";
 
       const fee = Number(cfgDeliveryFee.value);
       const bankName = cfgBankName.value.trim();
@@ -736,34 +770,46 @@ const API_BASE_URL = String(
       const accountNumber = cfgAccountNumber.value.trim();
 
       if (!Number.isFinite(fee) || fee < 0) {
-        configStatusMsg.textContent = "Delivery fee must be 0 or greater.";
+        if (configStatusMsg) configStatusMsg.textContent = "Delivery fee must be 0 or greater.";
         return;
       }
       if (!bankName || !accountName || !accountNumber) {
-        configStatusMsg.textContent = "Please complete all banking fields.";
+        if (configStatusMsg) configStatusMsg.textContent = "Please complete all banking fields.";
         return;
       }
 
-      saveConfig({
+      const payload = {
         deliveryFee: Math.round(fee),
         bankName,
         accountName,
-        accountNumber
-      });
+        accountNumber,
+        paymentAccount: { bankName, accountName, accountNumber }
+      };
 
-      configStatusMsg.style.color = "#0f766e";
-      configStatusMsg.textContent = "Configuration saved to localStorage.";
-      renderStats();
+      try {
+        await apiRequestWithFallback([
+          { path: "/api/admin/config", options: { method: "PUT", body: JSON.stringify(payload) } },
+          { path: "/api/config", options: { method: "PUT", body: JSON.stringify(payload) } }
+        ]);
+        state.config = { ...state.config, ...payload };
+        if (configStatusMsg) {
+          configStatusMsg.style.color = "#0f766e";
+          configStatusMsg.textContent = "Configuration saved to server.";
+        }
+        renderStats();
+      } catch (err) {
+        if (configStatusMsg) {
+          configStatusMsg.style.color = "#b91c1c";
+          configStatusMsg.textContent = err.message || "Failed to save configuration.";
+        }
+      }
     });
   }
 
   if (resetDemoDataBtn) {
     resetDemoDataBtn.addEventListener("click", () => {
-      const ok = confirm(
-        "Reset DropPay merchants, products, orders, and config in localStorage?"
-      );
+      const ok = confirm("Clear local browser cache keys only? (Server SQLite data is not deleted.)");
       if (!ok) return;
-
       [
         MERCHANTS_KEY,
         PRODUCTS_KEY,
@@ -776,58 +822,65 @@ const API_BASE_URL = String(
         "droppay_rider_session"
       ].forEach((k) => localStorage.removeItem(k));
 
-      renderDashboard();
       if (configStatusMsg) {
         configStatusMsg.style.color = "#0f766e";
-        configStatusMsg.textContent = "Prototype storage cleared. Reloading defaults...";
+        configStatusMsg.textContent = "Local cache cleared. Reloading...";
       }
-      setTimeout(() => location.reload(), 500);
+      setTimeout(() => location.reload(), 400);
     });
   }
 
   function renderStats() {
-    const merchants = getMerchants();
-    const orders = getOrders();
-    const config = getConfig();
+    const merchants = state.merchants;
+    const orders = state.orders;
+    const config = state.config;
 
-    const pendingCount = merchants.filter((m) => (m.status || "active") === "pending").length;
-    const activeCount = merchants.filter((m) => (m.status || "active") === "active").length;
+    const pendingCount = merchants.filter((m) => (m.status || "pending") === "pending").length;
+    const activeCount = merchants.filter((m) =>
+      ["active", "approved"].includes(String(m.status || "").toLowerCase())
+    ).length;
 
-    statPendingMerchants.textContent = pendingCount;
-    statActiveMerchants.textContent = activeCount;
-    statAdminOrders.textContent = orders.length;
-    statDeliveryFee.textContent = `${Number(config.deliveryFee || 0).toLocaleString()} ETB`;
+    if (statPendingMerchants) statPendingMerchants.textContent = pendingCount;
+    if (statActiveMerchants) statActiveMerchants.textContent = activeCount;
+    if (statAdminOrders) statAdminOrders.textContent = orders.length;
+    if (statDeliveryFee) {
+      statDeliveryFee.textContent = `${Number(config.deliveryFee || 0).toLocaleString()} ETB`;
+    }
   }
 
   function renderDashboard() {
     renderStats();
 
-    const merchants = getMerchants();
+    const merchants = state.merchants;
     const merchantMap = new Map(merchants.map((m) => [m.id, m]));
-    const riders = getRiders();
-    const products = getProducts();
+    const riders = state.riders;
+    const products = state.products;
     const productMap = new Map(products.map((p) => [p.id, p]));
-    const orders = getOrders();
-    const config = getConfig();
+    const orders = state.orders;
+    const config = state.config;
     const deliveryFeeFallback = Number(config.deliveryFee || 0);
 
     renderRiderManager(riders, orders);
     renderPasswordResets();
 
-    // Populate Config form
-    cfgDeliveryFee.value = config.deliveryFee ?? 150;
-    cfgBankName.value = config.bankName || "";
-    cfgAccountName.value = config.accountName || "";
-    cfgAccountNumber.value = config.accountNumber || "";
+    if (cfgDeliveryFee) cfgDeliveryFee.value = config.deliveryFee ?? 150;
+    if (cfgBankName) cfgBankName.value = config.bankName || "";
+    if (cfgAccountName) cfgAccountName.value = config.accountName || "";
+    if (cfgAccountNumber) cfgAccountNumber.value = config.accountNumber || "";
 
-    // Filter merchants by search + status + payout
     const query = (merchantSearch ? merchantSearch.value : "").trim().toLowerCase();
     const statusFilter = merchantStatusFilter ? merchantStatusFilter.value : "all";
     const payoutFilter = merchantPayoutFilter ? merchantPayoutFilter.value : "all";
 
     const filteredMerchants = merchants.filter((m) => {
-      const status = m.status || "active";
-      if (statusFilter !== "all" && status !== statusFilter) return false;
+      const status = m.status || "pending";
+      if (statusFilter !== "all") {
+        if (statusFilter === "active") {
+          if (!["active", "approved"].includes(status)) return false;
+        } else if (status !== statusFilter) {
+          return false;
+        }
+      }
 
       const p = m.payoutAccount || {};
       const hasPayout = Boolean(
@@ -837,263 +890,203 @@ const API_BASE_URL = String(
       if (payoutFilter === "missing_payout" && hasPayout) return false;
 
       if (!query) return true;
-      const hay = [
-        m.name,
-        m.id,
-        m.email,
-        m.phone,
-        p.method,
-        p.bankName,
-        p.accountName,
-        p.accountNumber
-      ]
+      const hay = [m.name, m.id, m.email, m.phone, p.method, p.bankName, p.accountName, p.accountNumber]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
-
       return hay.includes(query);
     });
 
-    // Merchants table
-    if (!filteredMerchants.length) {
-      const emptyText = merchants.length
-        ? "No matching merchants found."
-        : "No merchants registered.";
-      merchantsBody.innerHTML = `<tr><td colspan="4" class="muted-label">${emptyText}</td></tr>`;
-    } else {
-      merchantsBody.innerHTML = filteredMerchants
-        .map((m) => {
-          const status = m.status || "active";
-          const pillClass = status === "active" ? "pill-in" : "pill-out";
-          const pendingReq = getPendingEditRequest(m);
+    if (merchantsBody) {
+      if (!filteredMerchants.length) {
+        const emptyText = state.lastError
+          ? state.lastError
+          : merchants.length
+            ? "No matching merchants found."
+            : "No merchants registered.";
+        merchantsBody.innerHTML = `<tr><td colspan="4" class="muted-label">${escapeHtml(emptyText)}</td></tr>`;
+      } else {
+        merchantsBody.innerHTML = filteredMerchants
+          .map((m) => {
+            const status = m.status || "pending";
+            const isApproved = ["active", "approved"].includes(status);
+            const pillClass = isApproved ? "pill-in" : "pill-out";
+            const pendingReq = getPendingEditRequest(m);
 
-          const actions = [];
-          if (status === "pending") {
-            actions.push(
-              `<button type="button" class="btn-copy btn-approve" data-merchant-id="${escapeHtml(m.id)}" data-action="approve">Approve</button>`,
-              `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="suspend">Reject / Suspend</button>`
-            );
-          } else if (status === "active") {
-            actions.push(
-              `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="suspend">Suspend</button>`
-            );
-          } else {
-            actions.push(
-              `<button type="button" class="btn-copy btn-approve" data-merchant-id="${escapeHtml(m.id)}" data-action="activate">Reactivate</button>`
-            );
-          }
+            const actions = [];
+            if (status === "pending") {
+              actions.push(
+                `<button type="button" class="btn-copy btn-approve" data-merchant-id="${escapeHtml(m.id)}" data-action="approve">Approve</button>`,
+                `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="suspend">Reject / Suspend</button>`
+              );
+            } else if (isApproved) {
+              actions.push(
+                `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="suspend">Suspend</button>`
+              );
+            } else {
+              actions.push(
+                `<button type="button" class="btn-copy btn-approve" data-merchant-id="${escapeHtml(m.id)}" data-action="activate">Reactivate</button>`
+              );
+            }
 
-          if (pendingReq) {
-            actions.push(
-              `<button type="button" class="btn-copy btn-approve" data-merchant-id="${escapeHtml(m.id)}" data-action="approve_edit">Approve Edit</button>`,
-              `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="reject_edit">Reject Edit</button>`
-            );
-          }
+            if (pendingReq) {
+              actions.push(
+                `<button type="button" class="btn-copy btn-approve" data-merchant-id="${escapeHtml(m.id)}" data-action="approve_edit">Approve Edit</button>`,
+                `<button type="button" class="btn-copy btn-danger" data-merchant-id="${escapeHtml(m.id)}" data-action="reject_edit">Reject Edit</button>`
+              );
+            }
 
-          const editRequestBox = pendingReq
-            ? (() => {
-                const ch = pendingReq.changes || {};
-                const np = ch.payoutAccount || {};
-                return `
-                  <div class="info-card notice-pending" style="margin-top:8px; padding:8px 10px;">
-                    <div style="font-size:0.8rem; font-weight:600; color:#b45309;">Pending Account Edit Request</div>
-                    <div class="muted-label" style="font-size:0.78rem;">
-                      Email: <strong>${escapeHtml(ch.email || m.email)}</strong> •
-                      Phone: <strong>${escapeHtml(ch.phone || m.phone || "—")}</strong><br />
-                      Payout: <strong>${escapeHtml(np.method || "")} — ${escapeHtml(np.bankName || "")}</strong> (${escapeHtml(np.accountName || "")} • ${escapeHtml(np.accountNumber || "")})
-                    </div>
+            return `
+              <tr>
+                <td><strong>${escapeHtml(m.name)}</strong><br /><span class="muted-label">${escapeHtml(m.id)}</span></td>
+                <td>
+                  ${escapeHtml(m.email)}<br /><span class="muted-label">${escapeHtml(m.phone || "—")}</span>
+                  <div style="margin-top:6px;">${formatPayoutAccount(m)}</div>
+                </td>
+                <td><span class="status-pill ${pillClass}">${escapeHtml(status)}</span></td>
+                <td><div style="display:flex; gap:6px; flex-wrap:wrap;">${actions.join("")}</div></td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
+    }
+
+    if (ordersBody) {
+      if (!orders.length) {
+        ordersBody.innerHTML = `<tr><td colspan="7" class="muted-label">No orders recorded yet.</td></tr>`;
+      } else {
+        ordersBody.innerHTML = orders
+          .map((o) => {
+            const orderCode = o.orderId || o.id;
+            const prod = productMap.get(o.productId);
+            const merch = prod ? merchantMap.get(prod.merchantId) : null;
+            const merchantLabel = merch ? merch.name : "Marketplace";
+            const currentStatus = o.status || "Pending Confirmation";
+            const canDelete = currentStatus === "Cancelled";
+            const statusPillClass = currentStatus === "Cancelled" ? "pill-out" : "pill-in";
+            const qty = Math.max(1, Number(o.quantity || 1));
+            const isSettled = o.payoutStatus === "settled";
+
+            const options = ORDER_STATUSES.map(
+              (st) => `<option value="${escapeHtml(st)}" ${st === currentStatus ? "selected" : ""}>${escapeHtml(st)}</option>`
+            ).join("");
+
+            const riderOptions = [
+              `<option value="">Unassigned Rider</option>`,
+              ...riders
+                .filter((r) => r.active !== false || r.id === o.riderId)
+                .map(
+                  (r) =>
+                    `<option value="${escapeHtml(r.id)}" ${r.id === (o.riderId || "") ? "selected" : ""}>${escapeHtml(r.name)}</option>`
+                )
+            ].join("");
+
+            const actionButtons = [];
+            if (currentStatus === "Delivered" && !isSettled) {
+              actionButtons.push(
+                `<button type="button" class="btn-copy btn-approve btn-admin-mark-paid" data-order-id="${escapeHtml(orderCode)}">Mark Paid</button>`
+              );
+            }
+            if (canDelete) {
+              actionButtons.push(
+                `<button type="button" class="btn-copy btn-danger btn-admin-del-order" data-order-id="${escapeHtml(orderCode)}">Delete</button>`
+              );
+            }
+
+            return `
+              <tr data-order-id="${escapeHtml(orderCode)}">
+                <td>
+                  <strong>${escapeHtml(orderCode)}</strong>
+                  <button type="button" class="btn-copy btn-copy-order" data-order-id="${escapeHtml(orderCode)}" style="margin-top:4px;">Copy ID</button>
+                </td>
+                <td>
+                  <strong>${escapeHtml(merchantLabel)}</strong><br />
+                  ${escapeHtml(o.productName)} <span class="muted-label">(${escapeHtml(o.size || "—")} × ${qty})</span>
+                </td>
+                <td>
+                  ${escapeHtml(o.customerName)}<br />
+                  <span class="muted-label">${escapeHtml(o.customerPhone)} • ${escapeHtml(o.customerAddress)}</span>
+                </td>
+                <td><strong>${Number(o.totalPrice || 0).toLocaleString()} ${escapeHtml(o.currency || "ETB")}</strong></td>
+                <td><span class="status-pill ${statusPillClass}">${escapeHtml(currentStatus)}</span></td>
+                <td>
+                  <select class="order-status-select" data-order-id="${escapeHtml(orderCode)}">${options}</select>
+                  <select class="order-rider-select" data-order-id="${escapeHtml(orderCode)}" data-batch-id="${escapeHtml(o.batchId || "")}" style="margin-top:6px;">${riderOptions}</select>
+                </td>
+                <td>${actionButtons.length ? actionButtons.join("") : `<span class="muted-label">—</span>`}</td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
+    }
+
+    if (productsBody) {
+      if (!products.length) {
+        productsBody.innerHTML = `<tr><td colspan="6" class="muted-label">No products in catalog.</td></tr>`;
+      } else {
+        productsBody.innerHTML = products
+          .map((p) => {
+            const merch = merchantMap.get(p.merchantId);
+            return `
+              <tr>
+                <td>
+                  <div style="display:flex; align-items:center; gap:10px;">
+                    <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="table-thumb" />
+                    <div><strong>${escapeHtml(p.name)}</strong><br /><span class="muted-label">${escapeHtml(p.brand)}</span></div>
                   </div>
-                `;
-              })()
-            : "";
-
-          return `
-            <tr>
-              <td><strong>${escapeHtml(m.name)}</strong><br /><span class="muted-label">${escapeHtml(m.id)}</span></td>
-              <td>
-                ${escapeHtml(m.email)}<br /><span class="muted-label">${escapeHtml(m.phone || "—")}</span>
-                <div style="margin-top:6px;">${formatPayoutAccount(m)}</div>
-                ${editRequestBox}
-              </td>
-              <td><span class="status-pill ${pillClass}">${escapeHtml(status)}</span>${pendingReq ? `<div class="muted-label" style="margin-top:4px; color:#b45309;">Edit Pending</div>` : ""}</td>
-              <td><div style="display:flex; gap:6px; flex-wrap:wrap;">${actions.join("")}</div></td>
-            </tr>
-          `;
-        })
-        .join("");
-    }
-
-    // Orders table
-    if (!orders.length) {
-      ordersBody.innerHTML = `<tr><td colspan="7" class="muted-label">No orders recorded yet.</td></tr>`;
-    } else {
-      ordersBody.innerHTML = orders
-        .map((o) => {
-          const prod = productMap.get(o.productId);
-          const merch = prod ? merchantMap.get(prod.merchantId) : null;
-          const merchantLabel = merch ? merch.name : "Marketplace";
-          const currentStatus = o.status || "Pending Confirmation";
-          const canDelete = currentStatus === "Cancelled";
-          const statusPillClass = currentStatus === "Cancelled" ? "pill-out" : "pill-in";
-          const qty = Math.max(1, Number(o.quantity || 1));
-          const batchBadge = o.batchId
-            ? `<div class="muted-label">${escapeHtml(o.batchId)}</div>`
-            : "";
-
-          const merchantEarnings = getOrderMerchantEarnings(o, productMap, deliveryFeeFallback);
-          const isSettled = o.payoutStatus === "settled";
-
-          const payoutBadge =
-            currentStatus === "Delivered"
-              ? isSettled
-                ? `<div class="muted-label" style="margin-top:4px; color:#0f766e;">Payout: Paid (${merchantEarnings.toLocaleString()} ETB)</div>`
-                : `<div class="muted-label" style="margin-top:4px; color:#b45309;">Payout due: ${merchantEarnings.toLocaleString()} ETB</div>`
-              : "";
-
-          const payoutAccount = merch && merch.payoutAccount;
-          const payoutInfoHtml =
-            currentStatus === "Delivered"
-              ? payoutAccount && (payoutAccount.bankName || payoutAccount.accountNumber)
-                ? `<div class="muted-label" style="margin-top:4px;">
-                     <strong>${escapeHtml(payoutAccount.method || "Bank")} — ${escapeHtml(payoutAccount.bankName || "")}</strong><br />
-                     ${escapeHtml(payoutAccount.accountName || "")} • ${escapeHtml(payoutAccount.accountNumber || "")}
-                   </div>`
-                : `<div class="muted-label" style="margin-top:4px; color:#b91c1c;">No payout account set</div>`
-              : "";
-
-          const options = ORDER_STATUSES.map(
-            (st) =>
-              `<option value="${escapeHtml(st)}" ${st === currentStatus ? "selected" : ""}>${escapeHtml(st)}</option>`
-          ).join("");
-
-          const riderOptions = [
-            `<option value="">Unassigned Rider</option>`,
-            ...riders
-              .filter((r) => r.active !== false || r.id === o.riderId)
-              .map(
-                (r) =>
-                  `<option value="${escapeHtml(r.id)}" ${r.id === (o.riderId || "") ? "selected" : ""}>${escapeHtml(r.name)}${r.active === false ? " (Inactive)" : ""}</option>`
-              )
-          ].join("");
-
-          const actionButtons = [];
-          if (currentStatus === "Delivered" && !isSettled) {
-            actionButtons.push(
-              `<button type="button" class="btn-copy btn-approve btn-admin-mark-paid" data-order-id="${escapeHtml(o.orderId)}">Mark Paid</button>`
-            );
-          }
-          if (canDelete) {
-            actionButtons.push(
-              `<button type="button" class="btn-copy btn-danger btn-admin-del-order" data-order-id="${escapeHtml(o.orderId)}">Delete</button>`
-            );
-          }
-          const actionHtml = actionButtons.length
-            ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">${actionButtons.join("")}</div>`
-            : `<span class="muted-label">—</span>`;
-
-          return `
-            <tr>
-              <td>
-                <strong>${escapeHtml(o.orderId)}</strong>${batchBadge}
-                <button type="button" class="btn-copy btn-copy-order" data-order-id="${escapeHtml(o.orderId)}" style="margin-top:4px;">Copy ID</button>
-              </td>
-              <td>
-                <strong>${escapeHtml(merchantLabel)}</strong><br />
-                ${escapeHtml(o.productName)} <span class="muted-label">(${escapeHtml(o.size || "—")} × ${qty})</span>
-              </td>
-              <td>
-                ${escapeHtml(o.customerName)}<br />
-                <span class="muted-label">${escapeHtml(o.customerPhone)} • ${escapeHtml(o.customerAddress)}</span>
-              </td>
-              <td>
-                <strong>${Number(o.totalPrice || 0).toLocaleString()} ${escapeHtml(o.currency || "ETB")}</strong>
-                ${payoutBadge}
-                ${payoutInfoHtml}
-              </td>
-              <td><span class="status-pill ${statusPillClass}">${escapeHtml(currentStatus)}</span></td>
-              <td>
-                <select class="order-status-select" data-order-id="${escapeHtml(o.orderId)}">
-                  ${options}
-                </select>
-                <select class="order-rider-select" data-order-id="${escapeHtml(o.orderId)}" data-batch-id="${escapeHtml(o.batchId || "")}" style="margin-top:6px;">
-                  ${riderOptions}
-                </select>
-                ${o.batchId ? `<div class="muted-label" style="margin-top:2px;">Assigns entire batch</div>` : ""}
-              </td>
-              <td>${actionHtml}</td>
-            </tr>
-          `;
-        })
-        .join("");
-    }
-
-    // Products table
-    if (!products.length) {
-      productsBody.innerHTML = `<tr><td colspan="6" class="muted-label">No products in catalog.</td></tr>`;
-    } else {
-      productsBody.innerHTML = products
-        .map((p) => {
-          const merch = merchantMap.get(p.merchantId);
-          return `
-            <tr>
-              <td>
-                <div style="display:flex; align-items:center; gap:10px;">
-                  <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="table-thumb" />
-                  <div><strong>${escapeHtml(p.name)}</strong><br /><span class="muted-label">${escapeHtml(p.brand)}</span></div>
-                </div>
-              </td>
-              <td>${escapeHtml(merch ? merch.name : p.merchantId || "—")}</td>
-              <td style="text-transform:capitalize;">${escapeHtml(p.category)}</td>
-              <td><strong>${Number(p.price || 0).toLocaleString()} ETB</strong></td>
-              <td>
-                <span class="status-pill ${p.inStock === false ? "pill-out" : "pill-in"}">
-                  ${p.inStock === false ? "Out of Stock" : "In Stock"}
-                </span>
-              </td>
-              <td>
-                <button type="button" class="btn-copy btn-danger btn-admin-del-prod" data-id="${escapeHtml(p.id)}">Remove</button>
-              </td>
-            </tr>
-          `;
-        })
-        .join("");
+                </td>
+                <td>${escapeHtml(merch ? merch.name : p.merchantId || "—")}</td>
+                <td style="text-transform:capitalize;">${escapeHtml(p.category)}</td>
+                <td><strong>${Number(p.price || 0).toLocaleString()} ETB</strong></td>
+                <td><span class="status-pill ${p.inStock === false ? "pill-out" : "pill-in"}">${p.inStock === false ? "Out of Stock" : "In Stock"}</span></td>
+                <td><button type="button" class="btn-copy btn-danger btn-admin-del-prod" data-id="${escapeHtml(p.id)}">Remove</button></td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
     }
   }
 
-  function renderApp() {
+  async function renderApp() {
     if (isAdminLoggedIn()) {
-      loginSection.style.display = "none";
-      dashboardSection.style.display = "block";
-      logoutBtn.style.display = "inline-block";
+      if (loginSection) loginSection.style.display = "none";
+      if (dashboardSection) dashboardSection.style.display = "block";
+      if (logoutBtn) logoutBtn.style.display = "inline-block";
+      await syncFromBackend();
       renderDashboard();
     } else {
-      loginSection.style.display = "block";
-      dashboardSection.style.display = "none";
-      logoutBtn.style.display = "none";
+      if (loginSection) loginSection.style.display = "block";
+      if (dashboardSection) dashboardSection.style.display = "none";
+      if (logoutBtn) logoutBtn.style.display = "none";
     }
   }
 
   renderApp();
 
-  window.addEventListener("storage", (e) => {
-    if (!e.key || e.key.startsWith("droppay_")) renderApp();
-  });
-
-  setInterval(() => {
+  setInterval(async () => {
     if (!isAdminLoggedIn() || document.visibilityState !== "visible") return;
     const el = document.activeElement;
     const isTyping = el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
-    if (!isTyping) renderDashboard();
-  }, 4000);
+    if (isTyping) return;
+    await syncFromBackend();
+    renderDashboard();
+  }, 8000);
 })();
 
-// Connect Admin order rows/cards to Dispute & Proof Review panel
 (function wireAdminDisputePanel() {
   if (typeof window.renderDisputePreview !== "function") return;
 
   function findOrderById(orderId) {
     const target = String(orderId || "").trim();
     if (!target) return null;
+
+    if (Array.isArray(window.DROPPAY_ORDERS)) {
+      const fromMem = window.DROPPAY_ORDERS.find((o) => String(o.orderId || o.id || "") === target);
+      if (fromMem) return fromMem;
+    }
 
     const keys = ["droppay_orders", "orders", "dp_orders"];
     for (const k of keys) {
@@ -1112,19 +1105,15 @@ const API_BASE_URL = String(
   document.addEventListener("click", (e) => {
     const target = e.target;
     if (!target) return;
-
     if (target.closest("#adminDisputePanel")) return;
 
     const row = target.closest("[data-order-id], tr, .order-card, .info-card");
     const attrId = row?.getAttribute("data-order-id") || target.getAttribute("data-order-id");
     const textMatch = (row?.textContent || target.textContent || "").match(/\bDP-\d+\b/i);
     const orderId = attrId || (textMatch ? textMatch[0].toUpperCase() : "");
-
     if (!orderId) return;
 
     const order = findOrderById(orderId);
-    if (order) {
-      window.renderDisputePreview(order);
-    }
+    if (order) window.renderDisputePreview(order);
   });
 })();
