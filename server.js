@@ -206,6 +206,7 @@ const stmtInsertRider = db.prepare(`
   INSERT INTO riders (id, name, phone, pin_hash, active, created_at)
   VALUES (@id, @name, @phone, @pin_hash, @active, @created_at)
 `);
+const stmtUpdateRiderActive = db.prepare(`UPDATE riders SET active = ? WHERE id = ?`);
 
 const stmtAllProducts = db.prepare(`SELECT * FROM products ORDER BY updated_at DESC`);
 const stmtProductsByMerchant = db.prepare(`SELECT * FROM products WHERE merchant_id = ? ORDER BY updated_at DESC`);
@@ -812,6 +813,11 @@ app.patch("/api/admin/merchants/:id/reject", requireRole("admin"), (req, res) =>
   stmtRejectMerchant.run(reason, id);
   res.json({ ok: true, id, status: "rejected", reason });
 });
+
+app.get("/api/admin/riders", requireRole("admin"), (req, res) => {
+  res.json({ ok: true, riders: stmtAllRiders.all() });
+});
+
 app.post("/api/admin/riders", requireRole("admin"), (req, res) => {
   const name = String(req.body?.name || "").trim();
   const phone = cleanPhone(req.body?.phone || "");
@@ -822,16 +828,41 @@ app.post("/api/admin/riders", requireRole("admin"), (req, res) => {
     return res.status(400).json({ error: "Invalid rider details." });
   }
 
-  const id = `rider_${Date.now()}`;
-  const pinHash = typeof hashPassword === "function" ? hashPassword(pin) : pin;
+  const id = `rider_${Date.now()}_${crypto.randomInt(100, 999)}`;
+  const pinHash = hashPassword(pin);
   const now = new Date().toISOString();
 
-  db.prepare(
-    "INSERT INTO riders (id, name, phone, pin_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run(id, name, phone, pinHash, active, now);
-
-  res.status(201).json({ ok: true, id, rider: { id, name, phone, active: Boolean(active) } });
+  try {
+    stmtInsertRider.run({
+      id,
+      name,
+      phone,
+      pin_hash: pinHash,
+      active,
+      created_at: now
+    });
+    return res.status(201).json({
+      ok: true,
+      id,
+      rider: { id, name, phone, active: Boolean(active), created_at: now }
+    });
+  } catch (err) {
+    if (err && String(err.code || "").includes("UNIQUE")) {
+      return res.status(409).json({ error: "Rider phone number already exists." });
+    }
+    console.error("POST /api/admin/riders error:", err);
+    return res.status(500).json({ error: err.message || "Failed to add rider." });
+  }
 });
+
+app.patch("/api/admin/riders/:id", requireRole("admin"), (req, res) => {
+  const id = String(req.params.id || "").trim();
+  if (!stmtRiderById.get(id)) return res.status(404).json({ error: "Rider not found." });
+  const active = req.body?.active ? 1 : 0;
+  stmtUpdateRiderActive.run(active, id);
+  res.json({ ok: true, id, active: Boolean(active) });
+});
+
 // --- Rider Auth & Orders ---
 app.post("/api/auth/rider/login", (req, res) => {
   const phone = cleanPhone((req.body && req.body.phone) || "");
