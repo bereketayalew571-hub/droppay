@@ -7,7 +7,7 @@
   <title>Track Order — DropPay</title>
   <link rel="stylesheet" href="../css/style.css" />
   <link rel="manifest" href="../manifest.webmanifest" />
-<link rel="stylesheet" href="../css/dp-mobile.css" />
+  <link rel="stylesheet" href="../css/dp-mobile.css" />
   <style>
     :root {
       --dp-primary: #0f5c4d;
@@ -21,7 +21,7 @@
       --dp-safe-bottom: env(safe-area-inset-bottom, 0px);
     }
 
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
 
     body.dp-mobile-track {
       margin: 0;
@@ -206,6 +206,16 @@
       color: var(--dp-muted);
     }
 
+    .dp-track-thumb {
+      width: 76px;
+      height: 76px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--dp-border);
+      background: #f8fafc;
+      flex-shrink: 0;
+    }
+
     .dp-bottom-nav {
       position: fixed;
       left: 0;
@@ -348,6 +358,71 @@
         }, delayMs);
       }
 
+      function findCachedOrder(query) {
+        const clean = String(query || '').trim().toLowerCase().replace(/^#/, '');
+        if (!clean) return null;
+        const keys = ['droppay_orders', 'dp_orders', 'orders', 'droppay_last_order'];
+        for (const k of keys) {
+          try {
+            const raw = localStorage.getItem(k);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw);
+            const list = Array.isArray(parsed) ? parsed : [parsed];
+            const hit = list.find((o) => {
+              if (!o || typeof o !== 'object') return false;
+              const id = String(o.orderId || o.id || o.code || '').toLowerCase().replace(/^#/, '');
+              const phone = String(o.customerPhone || o.phone || '').toLowerCase();
+              return id === clean || id.endsWith(clean) || (phone && phone.includes(clean));
+            });
+            if (hit) return hit;
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      function ensureOrderMediaAndFields() {
+        if (!resultsEl || !resultsEl.children.length) return;
+        const query = getCurrentQuery();
+        const cached = findCachedOrder(query);
+        const mediaApi = window.DropPayOrderMedia || window.orderMedia || null;
+
+        Array.from(resultsEl.children).forEach((card) => {
+          const imgUrl =
+            cached?.selectedImage ||
+            cached?.variantImage ||
+            cached?.image ||
+            cached?.items?.[0]?.selectedImage ||
+            cached?.items?.[0]?.variantImage ||
+            cached?.items?.[0]?.image ||
+            (typeof mediaApi?.getOrderImage === 'function' ? mediaApi.getOrderImage(cached || query) : '');
+
+          if (imgUrl && !card.querySelector('img')) {
+            const img = document.createElement('img');
+            img.src = imgUrl;
+            img.alt = cached?.productName || query || 'Order item';
+            img.className = 'dp-track-thumb';
+            card.prepend(img);
+          }
+
+          const addressVal =
+            cached?.address || cached?.deliveryAddress || cached?.customerAddress || '';
+          if (addressVal && /Address:\s*$/m.test(card.textContent || '')) {
+            const addrNode = Array.from(card.querySelectorAll('*')).find(
+              (el) => el.children.length === 0 && /^Address:\s*$/i.test((el.textContent || '').trim())
+            );
+            if (addrNode) addrNode.textContent = `Address: ${addressVal}`;
+          }
+
+          const totalVal = Number(cached?.total ?? cached?.totalAmount ?? 0);
+          if (totalVal > 0 && /Total:\s*0\s*ETB/i.test(card.textContent || '')) {
+            card.innerHTML = card.innerHTML.replace(
+              /Total:\s*0\s*ETB/i,
+              `Total: ${totalVal.toLocaleString()} ETB`
+            );
+          }
+        });
+      }
+
       async function triggerTrackRefresh(reason) {
         const query = getCurrentQuery();
         if (!query) {
@@ -395,6 +470,7 @@
               new CustomEvent('droppay:track-refresh', { detail: { query, reason } })
             );
           }
+          ensureOrderMediaAndFields();
           retryCount = 0;
           if (syncStatusEl) {
             const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -465,6 +541,7 @@
           if (getCurrentQuery() && refreshBtn) {
             refreshBtn.style.display = 'inline-block';
           }
+          ensureOrderMediaAndFields();
         });
         observer.observe(resultsEl, { childList: true, subtree: true });
       }
