@@ -6,11 +6,12 @@
   <meta name="theme-color" content="#0f5c4d" />
   <title>Merchant Portal — DropPay</title>
   <link rel="stylesheet" href="../css/style.css" />
+  <link rel="manifest" href="../manifest.webmanifest" />
   <style>
     :root {
       --dp-primary: #0f5c4d;
       --dp-primary-dark: #0a4439;
-      --dp-accent: #f97316;
+      --dp-mint: #e8f6f2;
       --dp-bg: #f4f6f8;
       --dp-card: #ffffff;
       --dp-text: #0f172a;
@@ -26,21 +27,26 @@
       background: var(--dp-bg);
       color: var(--dp-text);
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding-bottom: calc(78px + var(--dp-safe-bottom));
+      padding-bottom: calc(82px + var(--dp-safe-bottom));
     }
 
-    .dp-m-header {
+    .dp-top-shell {
       position: sticky;
       top: 0;
       z-index: 40;
       background: var(--dp-primary);
       color: #fff;
-      padding: 12px 14px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+    }
+
+    .dp-m-header {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 10px 14px 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
     }
 
     .dp-m-brand {
@@ -51,6 +57,7 @@
       text-decoration: none;
       font-weight: 800;
       font-size: 1rem;
+      min-width: 0;
     }
 
     .dp-m-badge {
@@ -63,12 +70,19 @@
       place-items: center;
       font-weight: 900;
       font-size: 0.84rem;
+      flex: 0 0 auto;
     }
 
-    .dp-m-actions { display: flex; gap: 8px; align-items: center; }
+    #merchantNameTitle {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dp-m-actions { display: flex; gap: 8px; align-items: center; flex: 0 0 auto; }
 
     .dp-m-pill {
-      min-height: 36px;
+      min-height: 34px;
       padding: 0 12px;
       border-radius: 999px;
       border: 0;
@@ -82,8 +96,39 @@
       cursor: pointer;
     }
 
+    .dp-search-row {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 0 14px 10px;
+      display: flex;
+      gap: 8px;
+    }
+
+    .dp-search-row input {
+      flex: 1;
+      min-height: 40px;
+      border: 0;
+      border-radius: 999px;
+      padding: 0 14px;
+      font-size: 0.92rem;
+      background: #fff;
+      color: var(--dp-text);
+    }
+
+    .dp-search-row button {
+      min-height: 40px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--dp-primary-dark);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+
     .dp-m-main {
-      max-width: 720px;
+      max-width: 780px;
       margin: 0 auto;
       padding: 12px;
     }
@@ -149,13 +194,8 @@
       color: var(--dp-text);
     }
 
-    .dp-m-pass {
-      display: flex;
-      gap: 6px;
-    }
-
+    .dp-m-pass { display: flex; gap: 6px; }
     .dp-m-pass input { flex: 1; }
-
     .dp-m-pass button {
       min-height: 44px;
       padding: 0 12px;
@@ -195,11 +235,11 @@
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
 
     .dp-m-stat {
-      background: #fff;
+      background: #f8fafc;
       border: 1px solid var(--dp-border);
       border-radius: 12px;
       padding: 12px;
@@ -223,44 +263,71 @@
       border: 1px solid var(--dp-border);
     }
 
-    .dp-m-item-card {
-      display: flex;
+    .dp-products-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
-      align-items: center;
-      padding: 10px;
-      border: 1px solid var(--dp-border);
-      border-radius: 12px;
+    }
+
+    .dp-prod-tile {
       background: #fff;
-      margin-bottom: 8px;
-    }
-
-    .dp-m-item-card img {
-      width: 64px;
-      height: 64px;
-      border-radius: 10px;
-      object-fit: cover;
-      background: #f1f5f9;
-      flex: 0 0 auto;
-    }
-
-    .dp-m-item-meta {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .dp-m-item-actions {
+      border: 1px solid var(--dp-border);
+      border-radius: 14px;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
+    }
+
+    .dp-prod-tile img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      background: #f1f5f9;
+    }
+
+    .dp-prod-body {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .dp-prod-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
       gap: 6px;
+      margin-top: auto;
+      padding-top: 6px;
+    }
+
+    .dp-m-item-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      border: 1px solid var(--dp-border);
+      border-radius: 14px;
+      background: #fff;
+      margin-bottom: 10px;
+    }
+
+    .dp-m-item-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .dp-m-chip-btn {
+      min-height: 36px;
       padding: 6px 10px;
-      border-radius: 8px;
+      border-radius: 9px;
       border: 1px solid var(--dp-border);
       background: #f8fafc;
       color: var(--dp-text);
-      font-size: 0.78rem;
+      font-size: 0.8rem;
       font-weight: 700;
       cursor: pointer;
     }
@@ -309,7 +376,7 @@
     .dp-m-toast {
       position: fixed;
       left: 50%;
-      bottom: calc(80px + var(--dp-safe-bottom));
+      bottom: calc(82px + var(--dp-safe-bottom));
       transform: translateX(-50%) translateY(16px);
       background: #0f172a;
       color: #fff;
@@ -324,24 +391,28 @@
     }
 
     .dp-m-toast.is-show { opacity: 1; transform: translateX(-50%) translateY(0); }
-
     .is-hidden { display: none !important; }
   </style>
 </head>
 <body class="dp-merchant-mobile">
-  <header class="dp-m-header">
-    <a href="../index.html" class="dp-m-brand">
-      <span class="dp-m-badge" aria-hidden="true">DP</span>
-      <span id="merchantNameTitle">Merchant</span>
-    </a>
-    <div class="dp-m-actions">
-      <a href="collection.html" class="dp-m-pill">Store</a>
-      <button id="logoutBtn" type="button" class="dp-m-pill is-hidden">Logout</button>
+  <div class="dp-top-shell">
+    <header class="dp-m-header">
+      <a href="../index.html" class="dp-m-brand">
+        <span class="dp-m-badge" aria-hidden="true">DP</span>
+        <span id="merchantNameTitle">Merchant</span>
+      </a>
+      <div class="dp-m-actions">
+        <a href="collection.html" class="dp-m-pill">Store</a>
+        <button id="logoutBtn" type="button" class="dp-m-pill is-hidden">Logout</button>
+      </div>
+    </header>
+    <div id="merchantSearchRow" class="dp-search-row is-hidden">
+      <input type="search" id="merchantProductSearch" placeholder="Search products or orders..." />
+      <button type="button" id="merchantSearchClearBtn">Clear</button>
     </div>
-  </header>
+  </div>
 
   <main class="dp-m-main">
-    <!-- Auth Card (Sign In / Quick Create Account) -->
     <section id="loginSection" class="dp-m-card">
       <h1 id="authHeading" style="margin:0; font-size:1.25rem;">Merchant Sign In</h1>
       <p id="authSubtitle" style="margin:4px 0 0; font-size:0.86rem; color:var(--dp-muted);">
@@ -428,15 +499,7 @@
       </form>
     </section>
 
-    <!-- Dashboard -->
     <section id="dashboardSection" class="is-hidden">
-      <div class="dp-m-stats">
-        <div class="dp-m-stat"><span>Products</span><strong id="statTotalProducts">0</strong></div>
-        <div class="dp-m-stat"><span>In Stock</span><strong id="statInStock">0</strong></div>
-        <div class="dp-m-stat"><span>Orders</span><strong id="statTotalOrders">0</strong></div>
-        <div class="dp-m-stat"><span>Earned</span><strong id="statEarnedAmount">0 ETB</strong></div>
-      </div>
-
       <!-- Tab 1: Post Product -->
       <div id="postTab" class="dp-m-card">
         <h2 id="formHeading" style="margin:0 0 10px; font-size:1.05rem;">Post Product</h2>
@@ -491,16 +554,13 @@
       </div>
 
       <!-- Tab 2: My Products -->
-      <div id="productsTab" class="dp-m-card is-hidden">
-        <div class="dp-m-field">
-          <input type="search" id="merchantProductSearch" placeholder="Search my products..." />
-        </div>
-        <div id="merchantProductsBody"></div>
+      <div id="productsTab" class="is-hidden">
+        <div id="merchantProductsBody" class="dp-products-grid"></div>
       </div>
 
       <!-- Tab 3: Orders -->
-      <div id="ordersTab" class="dp-m-card is-hidden">
-        <div class="dp-m-field">
+      <div id="ordersTab" class="is-hidden">
+        <div class="dp-m-card" style="padding:10px 12px;">
           <select id="merchantOrderFilter">
             <option value="active">Active Orders</option>
             <option value="history">Delivered / Cancelled</option>
@@ -510,8 +570,15 @@
         <div id="merchantOrdersBody"></div>
       </div>
 
-      <!-- Tab 4: Payout & Security -->
+      <!-- Tab 4: Payout & Stats -->
       <div id="payoutTab" class="dp-m-card is-hidden">
+        <div class="dp-m-stats">
+          <div class="dp-m-stat"><span>Products</span><strong id="statTotalProducts">0</strong></div>
+          <div class="dp-m-stat"><span>In Stock</span><strong id="statInStock">0</strong></div>
+          <div class="dp-m-stat"><span>Orders</span><strong id="statTotalOrders">0</strong></div>
+          <div class="dp-m-stat"><span>Earned</span><strong id="statEarnedAmount">0 ETB</strong></div>
+        </div>
+
         <h2 style="margin:0 0 10px; font-size:1.05rem;">Store &amp; Payout</h2>
         <form id="payoutForm">
           <div class="dp-m-field">
@@ -595,6 +662,8 @@
       const bottomNav = document.getElementById("merchantBottomNav");
       const logoutBtn = document.getElementById("logoutBtn");
       const merchantNameTitle = document.getElementById("merchantNameTitle");
+      const searchRow = document.getElementById("merchantSearchRow");
+      const searchInput = document.getElementById("merchantProductSearch");
 
       const loginForm = document.getElementById("loginForm");
       const registerForm = document.getElementById("registerForm");
@@ -602,6 +671,7 @@
 
       let merchantProducts = [];
       let merchantOrders = [];
+      let currentTab = "postTab";
 
       function toast(msg) {
         toastEl.textContent = msg;
@@ -630,6 +700,17 @@
         return [];
       }
 
+      function normalizeStatus(raw) {
+        const s = String(raw || "pending").toLowerCase().trim();
+        if (s.includes("preparing")) return "preparing";
+        if (s.includes("confirm")) return "confirmed";
+        if (s.includes("picked")) return "picked_up";
+        if (s.includes("way") || s.includes("transit")) return "on_the_way";
+        if (s.includes("deliver") && !s.includes("fail")) return "delivered";
+        if (s.includes("cancel") || s.includes("fail")) return "cancelled";
+        return "pending";
+      }
+
       function getToken() {
         return localStorage.getItem(TOKEN_KEY) || "";
       }
@@ -639,6 +720,7 @@
         localStorage.removeItem(USER_KEY);
         dashboardSection.classList.add("is-hidden");
         bottomNav.classList.add("is-hidden");
+        searchRow.classList.add("is-hidden");
         loginSection.classList.remove("is-hidden");
         logoutBtn.classList.add("is-hidden");
         if (merchantNameTitle) merchantNameTitle.textContent = "Merchant";
@@ -719,12 +801,15 @@
       });
 
       function switchTab(tabId) {
+        currentTab = tabId;
         ["postTab", "productsTab", "ordersTab", "payoutTab"].forEach((id) => {
           document.getElementById(id).classList.toggle("is-hidden", id !== tabId);
         });
         bottomNav.querySelectorAll("button[data-mnav]").forEach((b) => {
           b.classList.toggle("is-active", b.getAttribute("data-mnav") === tabId);
         });
+        if (tabId === "productsTab") renderProducts();
+        if (tabId === "ordersTab") renderOrders();
       }
 
       bottomNav.querySelectorAll("button[data-mnav]").forEach((b) => {
@@ -737,26 +822,32 @@
         document.getElementById("statInStock").textContent = String(inStock);
         document.getElementById("statTotalOrders").textContent = String(merchantOrders.length);
         const earned = merchantOrders
-          .filter((o) => String(o.status || "").toLowerCase() === "delivered")
+          .filter((o) => normalizeStatus(o.status) === "delivered")
           .reduce((sum, o) => sum + Number(o.subtotal ?? o.total ?? 0), 0);
         document.getElementById("statEarnedAmount").textContent = `${Math.round(earned).toLocaleString()} ETB`;
       }
 
+      const fileInput = document.getElementById("prodImageFile");
+      const galleryEl = document.getElementById("prodGalleryPreview");
+      const clearImgBtn = document.getElementById("clearProdImagesBtn");
+
       function renderProducts() {
         const body = document.getElementById("merchantProductsBody");
-        const q = (document.getElementById("merchantProductSearch").value || "").trim().toLowerCase();
+        const q = (searchInput.value || "").trim().toLowerCase();
         const list = merchantProducts.filter((p) => {
           if (!q) return true;
           const sizes = parseList(p.sizes).join(" ").toLowerCase();
+          const colors = parseList(p.colors).join(" ").toLowerCase();
           return (
             String(p.name || p.title || "").toLowerCase().includes(q) ||
             String(p.brand || "").toLowerCase().includes(q) ||
-            sizes.includes(q)
+            sizes.includes(q) ||
+            colors.includes(q)
           );
         });
 
         if (!list.length) {
-          body.innerHTML = `<p style="color:var(--dp-muted); text-align:center; margin:12px 0;">No products yet.</p>`;
+          body.innerHTML = `<p style="grid-column:1/-1; color:var(--dp-muted); text-align:center; margin:16px 0;">No products yet.</p>`;
           return;
         }
 
@@ -767,18 +858,19 @@
           const colors = parseList(p.colors).join(", ");
           const stockOk = p.inStock !== false && p.in_stock !== false;
           return `
-            <div class="dp-m-item-card">
+            <article class="dp-prod-tile">
               <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name || p.title || "")}" />
-              <div class="dp-m-item-meta">
+              <div class="dp-prod-body">
                 <div style="font-weight:800; font-size:0.9rem;">${escapeHtml(p.name || p.title || "Product")}</div>
-                <div style="font-size:0.82rem; color:var(--dp-primary-dark); font-weight:700;">ETB ${Number(p.price || 0).toLocaleString()} • ${stockOk ? "In Stock" : "Out"}</div>
-                <div style="font-size:0.75rem; color:var(--dp-muted);">Sizes: ${escapeHtml(sizes || "—")}${colors ? ` • Colors: ${escapeHtml(colors)}` : ""}</div>
+                <div style="font-size:0.84rem; color:var(--dp-primary-dark); font-weight:800;">ETB ${Number(p.price || 0).toLocaleString()}</div>
+                <div style="font-size:0.75rem; color:var(--dp-muted);">${stockOk ? "In Stock" : "Out"} • ${escapeHtml(sizes || "—")}</div>
+                ${colors ? `<div style="font-size:0.74rem; color:var(--dp-muted);">${escapeHtml(colors)}</div>` : ""}
+                <div class="dp-prod-actions">
+                  <button type="button" class="dp-m-chip-btn" data-edit-id="${escapeHtml(p.id)}">Edit</button>
+                  <button type="button" class="dp-m-chip-btn danger" data-del-id="${escapeHtml(p.id)}">Delete</button>
+                </div>
               </div>
-              <div class="dp-m-item-actions">
-                <button type="button" class="dp-m-chip-btn" data-edit-id="${escapeHtml(p.id)}">Edit</button>
-                <button type="button" class="dp-m-chip-btn danger" data-del-id="${escapeHtml(p.id)}">Delete</button>
-              </div>
-            </div>
+            </article>
           `;
         }).join("");
 
@@ -825,39 +917,50 @@
       function renderOrders() {
         const body = document.getElementById("merchantOrdersBody");
         const mode = document.getElementById("merchantOrderFilter").value;
+        const q = (searchInput.value || "").trim().toLowerCase();
+
         const list = merchantOrders.filter((o) => {
-          const st = String(o.status || "pending").toLowerCase();
+          const st = normalizeStatus(o.status);
           const done = st === "delivered" || st === "cancelled";
-          if (mode === "active") return !done;
-          if (mode === "history") return done;
-          return true;
+          if (mode === "active" && done) return false;
+          if (mode === "history" && !done) return false;
+          if (!q) return true;
+          return JSON.stringify(o).toLowerCase().includes(q);
         });
 
         if (!list.length) {
-          body.innerHTML = `<p style="color:var(--dp-muted); text-align:center; margin:12px 0;">No orders in this view.</p>`;
+          body.innerHTML = `<div class="dp-m-card" style="text-align:center; color:var(--dp-muted);">No orders in this view.</div>`;
           return;
         }
 
+        const statusOptions = [
+          ["pending", "Pending"],
+          ["confirmed", "Confirmed"],
+          ["preparing", "Preparing"],
+          ["picked_up", "Picked Up"],
+          ["on_the_way", "On the Way"],
+          ["delivered", "Delivered"],
+          ["cancelled", "Cancelled"]
+        ];
+
         body.innerHTML = list.map((o) => {
+          const orderId = o.id || o.orderId || "";
           const items = Array.isArray(o.items) ? o.items : [];
           const first = items[0] || {};
           const variantText = items.length
             ? items.map((it) => `${escapeHtml(it.name || o.productName || "Item")} (${[it.size, it.color].filter(Boolean).join(" / ") || "Standard"}) ×${it.qty || it.quantity || 1}`).join(", ")
             : `${escapeHtml(o.productName || "Item")} (${[first.size || o.size, first.color || o.color].filter(Boolean).join(" / ") || "Standard"})`;
-          const status = String(o.status || "pending");
+          const normStatus = normalizeStatus(o.status);
+          const rawLabel = String(o.status || normStatus);
           return `
             <div class="dp-m-item-card">
-              <div class="dp-m-item-meta">
-                <div style="font-weight:800; font-size:0.88rem;">#${escapeHtml(o.id || o.orderId || "")} • ${escapeHtml(status)}</div>
-                <div style="font-size:0.82rem; color:#334155;">${variantText}</div>
-                <div style="font-size:0.78rem; color:var(--dp-muted);">${escapeHtml(o.customerName || "")} (${escapeHtml(o.customerPhone || o.phone || "")}) • ${escapeHtml(o.address || o.deliveryAddress || "")}</div>
-                <div style="font-size:0.82rem; font-weight:700; color:var(--dp-primary-dark);">Total: ETB ${Number(o.total || 0).toLocaleString()}</div>
-              </div>
-              <div class="dp-m-item-actions">
-                <select class="dp-m-chip-btn" data-order-status="${escapeHtml(o.id || o.orderId || "")}">
-                  ${["pending", "confirmed", "preparing", "picked_up", "on_the_way", "delivered", "cancelled"].map((s) =>
-                    `<option value="${s}" ${status.toLowerCase() === s ? "selected" : ""}>${s}</option>`
-                  ).join("")}
+              <div style="font-weight:800; font-size:0.9rem;">#${escapeHtml(orderId)} • <span style="color:var(--dp-primary);">${escapeHtml(rawLabel)}</span></div>
+              <div style="font-size:0.84rem; color:#334155;">${variantText}</div>
+              <div style="font-size:0.78rem; color:var(--dp-muted);">${escapeHtml(o.customerName || "")} (${escapeHtml(o.customerPhone || o.phone || "")}) • ${escapeHtml(o.address || o.deliveryAddress || "")}</div>
+              <div class="dp-m-item-foot">
+                <strong style="font-size:0.86rem; color:var(--dp-primary-dark);">Total: ETB ${Number(o.total || 0).toLocaleString()}</strong>
+                <select class="dp-m-chip-btn" data-order-status="${escapeHtml(orderId)}">
+                  ${statusOptions.map(([val, lbl]) => `<option value="${val}" ${normStatus === val ? "selected" : ""}>${lbl}</option>`).join("")}
                 </select>
               </div>
             </div>
@@ -910,18 +1013,19 @@
         loginSection.classList.add("is-hidden");
         dashboardSection.classList.remove("is-hidden");
         bottomNav.classList.remove("is-hidden");
+        searchRow.classList.remove("is-hidden");
         logoutBtn.classList.remove("is-hidden");
         const storeName = merchant.store_name || merchant.storeName || "Merchant";
         if (merchantNameTitle) merchantNameTitle.textContent = storeName;
+        const payout = merchant.payout || merchant.payout_account || merchant.payoutAccount || {};
         document.getElementById("profileStoreName").value = storeName;
         document.getElementById("profileEmail").value = merchant.email || "";
         document.getElementById("profilePhone").value = merchant.phone || "";
-        if (merchant.payoutMethod || merchant.payout_method) {
-          document.getElementById("payMethod").value = merchant.payoutMethod || merchant.payout_method;
-        }
-        document.getElementById("payBankName").value = merchant.bankName || merchant.bank_name || "";
-        document.getElementById("payAccountName").value = merchant.accountHolder || merchant.account_holder || "";
-        document.getElementById("payAccountNumber").value = merchant.accountNumber || merchant.account_number || "";
+        const method = payout.method || payout.payoutMethod || merchant.payoutMethod || merchant.payout_method;
+        if (method) document.getElementById("payMethod").value = method;
+        document.getElementById("payBankName").value = payout.bankName || payout.bank_name || merchant.bankName || merchant.bank_name || "";
+        document.getElementById("payAccountName").value = payout.accountHolder || payout.account_holder || merchant.accountHolder || merchant.account_holder || "";
+        document.getElementById("payAccountNumber").value = payout.accountNumber || payout.account_number || merchant.accountNumber || merchant.account_number || "";
         window.dispatchEvent(new CustomEvent("droppay:merchant-auth", { detail: merchant }));
         loadMerchantData();
       }
@@ -931,7 +1035,6 @@
         const msg = document.getElementById("registerMessage");
         msg.className = "dp-m-msg";
         msg.textContent = "";
-
         const payload = {
           storeName: document.getElementById("regStoreName").value.trim(),
           email: document.getElementById("regEmail").value.trim(),
@@ -942,7 +1045,6 @@
           accountHolder: document.getElementById("regAccountName").value.trim(),
           accountNumber: document.getElementById("regAccountNumber").value.trim()
         };
-
         try {
           const res = await fetch(`${API_BASE}/api/merchants/register`, {
             method: "POST",
@@ -998,10 +1100,6 @@
         toast("Signed out");
       });
 
-      // Multi-photo preview (up to 6)
-      const fileInput = document.getElementById("prodImageFile");
-      const galleryEl = document.getElementById("prodGalleryPreview");
-      const clearImgBtn = document.getElementById("clearProdImagesBtn");
       fileInput.addEventListener("change", () => {
         const files = Array.from(fileInput.files || []).slice(0, 6);
         if (!files.length) return;
@@ -1045,7 +1143,6 @@
 
       document.getElementById("cancelEditBtn").addEventListener("click", resetProductForm);
 
-      // Product post / edit
       document.getElementById("productForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const editId = document.getElementById("editProductId").value.trim();
@@ -1054,7 +1151,6 @@
           images = JSON.parse(document.getElementById("prodImagesData").value || "[]");
         } catch (_) {}
         const mainImg = document.getElementById("prodImageData").value || images[0] || "";
-
         const payload = {
           name: document.getElementById("prodName").value.trim(),
           price: Number(document.getElementById("prodPrice").value || 0),
@@ -1066,7 +1162,6 @@
           image: mainImg,
           images
         };
-
         try {
           const url = editId ? `/api/products/${encodeURIComponent(editId)}` : "/api/products";
           const res = await apiFetch(url, {
@@ -1074,10 +1169,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
           });
-          if (!res.ok) {
-            toast("Could not save product");
-            return;
-          }
+          if (!res.ok) return toast("Could not save product");
           toast(editId ? "Product updated" : "Product published");
           resetProductForm();
           await loadMerchantData();
@@ -1087,10 +1179,19 @@
         }
       });
 
-      document.getElementById("merchantProductSearch").addEventListener("input", renderProducts);
+      searchInput.addEventListener("input", () => {
+        if (currentTab === "ordersTab") renderOrders();
+        else renderProducts();
+      });
+
+      document.getElementById("merchantSearchClearBtn").addEventListener("click", () => {
+        searchInput.value = "";
+        if (currentTab === "ordersTab") renderOrders();
+        else renderProducts();
+      });
+
       document.getElementById("merchantOrderFilter").addEventListener("change", renderOrders);
 
-      // Payout / profile update
       document.getElementById("payoutForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const msg = document.getElementById("payoutStatusMsg");
@@ -1124,7 +1225,6 @@
         }
       });
 
-      // Password change
       document.getElementById("changePasswordForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const msg = document.getElementById("passwordChangeMsg");
