@@ -634,7 +634,7 @@
       let allProducts = [];
       let activeCat = (params.get("category") || "all").toLowerCase();
       let activeDetailProduct = null;
-
+      let currentDetailGetter = null;
       if (params.get("q")) searchInput.value = params.get("q");
 
       function showToast(msg) {
@@ -684,22 +684,35 @@
         document.getElementById("bottomCartBadge").textContent = String(total);
       }
 
-      function addToCart(product, qty = 1) {
-        const cart = readCart();
-        const id = String(product.id);
-        const found = cart.find((x) => String(x.id) === id);
-        if (found) {
-          found.qty = (Number(found.qty) || 1) + qty;
-        } else {
-          cart.push({
-            id,
-            name: product.name,
-            price: Number(product.price || 0),
-            image: product.image || "",
-            category: product.category || "all",
-            qty
-          });
-        }
+     function addToCart(product, qty = 1, opts = {}) {
+  const cart = readCart();
+  const id = String(product.id);
+  const size = String(opts.size || product.size || "").trim();
+  const color = String(opts.color || product.color || "").trim();
+  const image = opts.image || product.image || "";
+
+  const found = cart.find(
+    (x) =>
+      String(x.id) === id &&
+      String(x.size || "").trim() === size &&
+      String(x.color || "").trim() === color
+  );
+
+  if (found) {
+    found.qty = (Number(found.qty) || 1) + qty;
+    if (image && !found.image) found.image = image;
+  } else {
+    cart.push({
+      id,
+      name: product.name,
+      price: Number(product.price || 0),
+      image,
+      size,
+      color,
+      category: product.category || "all",
+      qty
+    });
+  }
         writeCart(cart);
         showToast("Added to cart");
       }
@@ -781,6 +794,7 @@
           </div>
           <p style="margin:0; font-size:0.88rem; color:#334155; line-height:1.45;">${escapeHtml(product.description)}</p>
         `;
+        currentDetailGetter = mountDetailExtras(product);
         detailBackdrop.classList.add("is-open");
       }
 
@@ -932,16 +946,26 @@
       detailBackdrop.addEventListener("click", (e) => { if (e.target === detailBackdrop) detailBackdrop.classList.remove("is-open"); });
 
       detailAddCartBtn.addEventListener("click", () => {
-        if (!activeDetailProduct) return;
-        addToCart(activeDetailProduct, 1);
-      });
+  if (!activeDetailProduct) return;
+  const sel = typeof currentDetailGetter === "function" ? (currentDetailGetter() || {}) : {};
+  addToCart(activeDetailProduct, 1, {
+    size: sel.selectedSize || "",
+    color: sel.selectedColor || "",
+    image: sel.image || ""
+  });
+});
 
-      detailOrderNowBtn.addEventListener("click", () => {
-        if (!activeDetailProduct) return;
-        addToCart(activeDetailProduct, 1);
-        detailBackdrop.classList.remove("is-open");
-        openCart();
-      });
+detailOrderNowBtn.addEventListener("click", () => {
+  if (!activeDetailProduct) return;
+  const sel = typeof currentDetailGetter === "function" ? (currentDetailGetter() || {}) : {};
+  addToCart(activeDetailProduct, 1, {
+    size: sel.selectedSize || "",
+    color: sel.selectedColor || "",
+    image: sel.image || ""
+  });
+  detailBackdrop.classList.remove("is-open");
+  openCart();
+});
 
       document.getElementById("openCartTopBtn").addEventListener("click", openCart);
       document.getElementById("openCartNavBtn").addEventListener("click", openCart);
@@ -975,14 +999,16 @@
         const subtotal = cart.reduce((sum, x) => sum + Number(x.price || 0) * (Number(x.qty) || 1), 0);
         const deliveryFee = typeof getDeliveryFee === "function" ? getDeliveryFee() : 150;
 
-        const cleanItems = cart.map((x) => ({
-          id: x.id,
-          productId: x.id,
-          name: x.name,
-          price: Number(x.price || 0),
-          qty: Number(x.qty || 1),
-          quantity: Number(x.qty || 1)
-        }));
+       const cleanItems = cart.map((x) => ({
+  id: x.id,
+  productId: x.id,
+  name: x.name,
+  price: Number(x.price || 0),
+  qty: Number(x.qty || 1),
+  quantity: Number(x.qty || 1),
+  size: x.size || "",
+  color: x.color || ""
+})); 
 
         const res = await fetch(`${API_BASE}/api/orders`, {
           method: "POST",
