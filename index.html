@@ -2,133 +2,806 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f5c4d" />
   <title>DropPay — Shop &amp; Pay on Delivery</title>
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="manifest" href="manifest.webmanifest" />
+<link rel="stylesheet" href="css/dp-mobile.css" />
+  <style>
+    :root {
+      --dp-primary: #0f5c4d;
+      --dp-primary-dark: #0a4439;
+      --dp-accent: #f97316;
+      --dp-bg: #f4f6f8;
+      --dp-card: #ffffff;
+      --dp-text: #0f172a;
+      --dp-muted: #64748b;
+      --dp-border: #e2e8f0;
+      --dp-safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * { box-sizing: border-box; }
+
+    body.dp-mobile-home {
+      margin: 0;
+      background: var(--dp-bg);
+      color: var(--dp-text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding-bottom: calc(74px + var(--dp-safe-bottom));
+    }
+
+    /* Sticky Top App Bar + Search */
+    .dp-sticky-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--dp-primary);
+      color: #fff;
+      padding: 10px 12px 12px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+    }
+
+    .dp-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .dp-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      color: #fff;
+      font-weight: 700;
+      font-size: 1.05rem;
+    }
+
+    .dp-brand-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: #14b89a;
+      color: #062821;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 0.85rem;
+    }
+
+    .dp-top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dp-icon-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 38px;
+      height: 38px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border: 0;
+      cursor: pointer;
+    }
+
+    .dp-cart-count {
+      position: absolute;
+      top: -3px;
+      right: -2px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--dp-accent);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .dp-search-box {
+      display: flex;
+      align-items: center;
+      background: #fff;
+      border-radius: 999px;
+      padding: 3px 4px 3px 14px;
+      gap: 6px;
+    }
+
+    .dp-search-box input {
+      flex: 1;
+      border: 0;
+      outline: none;
+      font-size: 0.92rem;
+      color: var(--dp-text);
+      background: transparent;
+      min-width: 0;
+    }
+
+    .dp-search-submit {
+      border: 0;
+      border-radius: 999px;
+      background: var(--dp-primary);
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.84rem;
+      padding: 8px 14px;
+      cursor: pointer;
+    }
+
+    .dp-trust-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: #d1fae5;
+      margin-top: 8px;
+      padding: 0 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Horizontal Category Pills */
+    .dp-cats-wrap {
+      background: #fff;
+      border-bottom: 1px solid var(--dp-border);
+      padding: 9px 12px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+
+    .dp-cats-wrap::-webkit-scrollbar { display: none; }
+
+    .dp-cat-pill {
+      flex: 0 0 auto;
+      border: 1px solid var(--dp-border);
+      background: #f8fafc;
+      color: var(--dp-text);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .dp-cat-pill.is-active {
+      background: var(--dp-primary);
+      border-color: var(--dp-primary);
+      color: #fff;
+    }
+
+    /* Main Content */
+    .dp-main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 10px 10px 16px;
+    }
+
+    .dp-promo-strip {
+      background: linear-gradient(90deg, #e6f4f1 0%, #f0fdf4 100%);
+      border: 1px solid #bbf7d0;
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .dp-promo-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--dp-primary-dark);
+      margin: 0;
+    }
+
+    .dp-promo-sub {
+      font-size: 0.76rem;
+      color: #334155;
+      margin: 2px 0 0;
+    }
+
+    .dp-promo-tag {
+      background: #fff;
+      color: var(--dp-primary);
+      border: 1px solid #99f6e4;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    /* 2-Column Product Grid */
+    .dp-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 4px 2px 8px;
+    }
+
+    .dp-section-title {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .dp-section-link {
+      font-size: 0.82rem;
+      color: var(--dp-primary);
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .dp-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    @media (min-width: 768px) {
+      .dp-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+    }
+
+    .dp-card {
+      background: var(--dp-card);
+      border-radius: 12px;
+      border: 1px solid var(--dp-border);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dp-card-img-wrap {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      background: #f1f5f9;
+      overflow: hidden;
+    }
+
+    .dp-card-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .dp-card-body {
+      padding: 8px 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      flex: 1;
+    }
+
+    .dp-card-title {
+      margin: 0;
+      font-size: 0.83rem;
+      line-height: 1.28;
+      font-weight: 600;
+      color: var(--dp-text);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      min-height: 2.1em;
+    }
+
+    .dp-card-price {
+      font-size: 0.94rem;
+      font-weight: 800;
+      color: var(--dp-primary-dark);
+    }
+
+    .dp-card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 0.72rem;
+      color: var(--dp-muted);
+    }
+
+    .dp-verified {
+      color: #0f766e;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dp-card-actions {
+      margin-top: auto;
+      display: flex;
+      gap: 6px;
+      padding-top: 4px;
+    }
+
+    .dp-btn-open {
+      flex: 1;
+      text-align: center;
+      text-decoration: none;
+      background: #f1f5f9;
+      color: var(--dp-text);
+      border-radius: 8px;
+      padding: 7px 6px;
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .dp-btn-add {
+      border: 0;
+      background: var(--dp-primary);
+      color: #fff;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Compact How-It-Works Strip */
+    .dp-how-strip {
+      margin-top: 12px;
+      background: #fff;
+      border: 1px solid var(--dp-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      text-align: center;
+    }
+
+    .dp-how-item strong {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--dp-primary-dark);
+    }
+
+    .dp-how-item span {
+      font-size: 0.72rem;
+      color: var(--dp-muted);
+    }
+
+    /* Fixed Bottom App Navigation */
+    .dp-bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      background: #fff;
+      border-top: 1px solid var(--dp-border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 6px 4px calc(6px + var(--dp-safe-bottom));
+    }
+
+    .dp-nav-item {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      text-decoration: none;
+      color: var(--dp-muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+      min-height: 44px;
+    }
+
+    .dp-nav-item.is-active {
+      color: var(--dp-primary);
+    }
+
+    .dp-nav-badge {
+      position: absolute;
+      top: 0;
+      right: 22%;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--dp-accent);
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .dp-toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(78px + var(--dp-safe-bottom));
+      transform: translateX(-50%) translateY(16px);
+      background: #0f172a;
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 60;
+      white-space: nowrap;
+    }
+
+    .dp-toast.is-show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
 </head>
-<body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a href="index.html" class="brand">
-        <span class="brand-logo" aria-hidden="true">DP</span>
-        <span class="brand-name">DropPay</span>
+<body class="dp-mobile-home">
+  <header class="dp-sticky-header">
+    <div class="dp-top-row">
+      <a href="index.html" class="dp-brand">
+        <span class="dp-brand-badge" aria-hidden="true">DP</span>
+        <span>DropPay</span>
       </a>
-      <nav class="header-nav" aria-label="Primary navigation">
-        <a href="pages/collection.html" class="nav-link">All Products</a>
-        <a href="pages/track.html" class="nav-link">Track Order</a>
-      </nav>
+      <div class="dp-top-actions">
+        <a href="pages/track.html" class="dp-icon-btn">Track</a>
+        <a href="pages/collection.html?cart=1" class="dp-icon-btn" aria-label="Cart">
+          Cart
+          <span id="topCartBadge" class="dp-cart-count">0</span>
+        </a>
+      </div>
+    </div>
+
+    <form id="homeSearchForm" class="dp-search-box" action="pages/collection.html" method="get">
+      <input
+        type="search"
+        name="q"
+        id="homeSearchInput"
+        placeholder="Search shirts, dresses, shoes..."
+        aria-label="Search products"
+      />
+      <button type="submit" class="dp-search-submit">Search</button>
+    </form>
+
+    <div class="dp-trust-strip">
+      <span>COD Guaranteed • Pay on delivery</span>
+      <span id="homeDeliveryNote">Delivery: 150 ETB</span>
     </div>
   </header>
 
-  <main class="container hero-section">
-    <section class="hero-banner">
-      <div class="hero-copy">
-        <span class="hero-pill">Cash on Delivery Marketplace</span>
-        <h1>Shop what you love. Pay on delivery.</h1>
-        <p>Choose a collection to browse products uploaded by our merchants.</p>
-        <form id="homeSearchForm" class="home-search-form" action="pages/collection.html" method="get" style="display:flex; gap:8px; max-width:460px; margin-top:16px;">
-          <input
-            type="search"
-            name="q"
-            id="homeSearchInput"
-            placeholder="Search shirts, dresses, shoes, brands..."
-            aria-label="Search products"
-            style="flex:1; padding:10px 14px; border-radius:8px; border:1px solid #cbd5e1;"
-          />
-          <button type="submit" class="btn-primary" style="width:auto; padding:10px 18px;">Search</button>
-        </form>
+  <nav class="dp-cats-wrap" aria-label="Categories">
+    <button type="button" class="dp-cat-pill is-active" data-cat="all">All</button>
+    <button type="button" class="dp-cat-pill" data-cat="men">Men</button>
+    <button type="button" class="dp-cat-pill" data-cat="women">Women</button>
+    <button type="button" class="dp-cat-pill" data-cat="shoes">Shoes</button>
+    <a class="dp-cat-pill" href="pages/collection.html">More Collections →</a>
+  </nav>
+
+  <main class="dp-main">
+    <section class="dp-promo-strip" aria-label="Cash on Delivery Info">
+      <div>
+        <p class="dp-promo-title">Shop what you love. Pay on delivery.</p>
+        <p class="dp-promo-sub">Verified merchants • Confirm by call • Cash/receipt on arrival</p>
+      </div>
+      <span class="dp-promo-tag">COD</span>
+    </section>
+
+    <div class="dp-section-head">
+      <h1 id="feedHeading" class="dp-section-title">Featured Products</h1>
+      <a id="viewAllLink" href="pages/collection.html" class="dp-section-link">View All →</a>
+    </div>
+
+    <section id="productGrid" class="dp-grid" aria-live="polite">
+      <div class="dp-card">
+        <div class="dp-card-img-wrap"></div>
+        <div class="dp-card-body">
+          <div class="dp-card-title">Loading products...</div>
+        </div>
       </div>
     </section>
 
-    <section class="collection-grid" aria-label="Collections">
-      <a class="collection-card" href="pages/collection.html?category=men">
-        <div class="card-media">
-          <img
-            src="https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&amp;fit=crop&amp;w=800&amp;q=80"
-            alt="Men Collection"
-            loading="lazy"
-          />
-        </div>
-        <div class="card-body">
-          <div class="card-badge">Collection</div>
-          <h2>Men Collection</h2>
-          <p>Shirts, jackets, pants &amp; everyday essentials</p>
-          <span class="card-cta">Browse Men →</span>
-        </div>
-      </a>
-
-      <a class="collection-card" href="pages/collection.html?category=women">
-        <div class="card-media">
-          <img
-            src="https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&amp;fit=crop&amp;w=800&amp;q=80"
-            alt="Women Collection"
-            loading="lazy"
-          />
-        </div>
-        <div class="card-body">
-          <div class="card-badge">Collection</div>
-          <h2>Women Collection</h2>
-          <p>Dresses, tops, sets &amp; seasonal styles</p>
-          <span class="card-cta">Browse Women →</span>
-        </div>
-      </a>
-
-      <a class="collection-card" href="pages/collection.html?category=shoes">
-        <div class="card-media">
-          <img
-            src="https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&amp;fit=crop&amp;w=800&amp;q=80"
-            alt="Shoes Collection"
-            loading="lazy"
-          />
-        </div>
-        <div class="card-body">
-          <div class="card-badge">Collection</div>
-          <h2>Shoes</h2>
-          <p>Sneakers, boots, formal &amp; casual footwear</p>
-          <span class="card-cta">Browse Shoes →</span>
-        </div>
-      </a>
-    </section>
-
-    <section class="steps-section" aria-label="How DropPay works">
-      <div class="step-card">
-        <span class="step-num">1</span>
-        <h3>Choose</h3>
-        <p>Pick a collection, search products, and choose your color &amp; size.</p>
+    <section class="dp-how-strip" aria-label="How DropPay works">
+      <div class="dp-how-item">
+        <strong>1. Choose</strong>
+        <span>Pick &amp; add</span>
       </div>
-      <div class="step-card">
-        <span class="step-num">2</span>
-        <h3>Order</h3>
-        <p>Enter your name, 09/07 phone number, and delivery address.</p>
+      <div class="dp-how-item">
+        <strong>2. Order</strong>
+        <span>09/07 &amp; address</span>
       </div>
-      <div class="step-card">
-        <span class="step-num">3</span>
-        <h3>Pay on Delivery</h3>
-        <p>Answer the confirmation call, pay when it arrives, and show the receipt.</p>
+      <div class="dp-how-item">
+        <strong>3. Pay</strong>
+        <span>On delivery</span>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="container">
-      <p>DropPay — Simple, trusted Cash on Delivery marketplace.</p>
-      <p id="homeDeliveryNote" class="muted-label" style="margin-top:4px;"></p>
-    </div>
-  </footer>
+  <nav class="dp-bottom-nav" aria-label="Mobile navigation">
+    <a href="index.html" class="dp-nav-item is-active">
+      <span>Home</span>
+    </a>
+    <a href="pages/collection.html" class="dp-nav-item">
+      <span>Catalog</span>
+    </a>
+    <a href="pages/track.html" class="dp-nav-item">
+      <span>Track</span>
+    </a>
+    <a href="pages/collection.html?cart=1" class="dp-nav-item">
+      <span>Cart</span>
+      <span id="bottomCartBadge" class="dp-nav-badge">0</span>
+    </a>
+  </nav>
+
+  <div id="dpToast" class="dp-toast" role="status" aria-live="polite"></div>
 
   <script src="js/data.js"></script>
   <script>
     (function () {
-      const el = document.getElementById("homeDeliveryNote");
-      if (!el) return;
+      const API_BASE = "https://droppay-r178.onrender.com";
+      const gridEl = document.getElementById("productGrid");
+      const headingEl = document.getElementById("feedHeading");
+      const viewAllEl = document.getElementById("viewAllLink");
+      const searchForm = document.getElementById("homeSearchForm");
+      const searchInput = document.getElementById("homeSearchInput");
+      const deliveryEl = document.getElementById("homeDeliveryNote");
+      const toastEl = document.getElementById("dpToast");
+
+      let allProducts = [];
+      let activeCat = "all";
+
+      function showToast(msg) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.classList.add("is-show");
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => toastEl.classList.remove("is-show"), 1800);
+      }
+
+      function readCart() {
+        try {
+          const raw = JSON.parse(localStorage.getItem("droppay_cart") || "[]");
+          return Array.isArray(raw) ? raw : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function updateCartBadges() {
+        const cart = readCart();
+        const totalQty = cart.reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
+        const topBadge = document.getElementById("topCartBadge");
+        const botBadge = document.getElementById("bottomCartBadge");
+        if (topBadge) topBadge.textContent = String(totalQty);
+        if (botBadge) botBadge.textContent = String(totalQty);
+      }
+
+      function addToCart(product) {
+        const cart = readCart();
+        const id = String(product.id ?? product._id ?? product.sku ?? product.name);
+        const existing = cart.find((x) => String(x.id) === id);
+        if (existing) {
+          existing.qty = (Number(existing.qty) || 1) + 1;
+        } else {
+          cart.push({
+            id,
+            name: product.name || product.title || "DropPay Item",
+            price: Number(product.price || 0),
+            image: product.image || product.imageUrl || "",
+            category: product.category || "all",
+            qty: 1
+          });
+        }
+        localStorage.setItem("droppay_cart", JSON.stringify(cart));
+        updateCartBadges();
+        showToast("Added to cart");
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function normalizeProducts(list) {
+        return (Array.isArray(list) ? list : []).map((p, idx) => ({
+          id: p.id ?? p.slug ?? idx,
+          name: p.name || p.title || "Product",
+          price: Number(p.price ?? p.unitPrice ?? 0),
+          category: String(p.category || p.collection || "all").toLowerCase(),
+          merchant: p.merchantName || p.merchant || p.store || "Verified Merchant",
+          image:
+            p.image ||
+            p.imageUrl ||
+            (Array.isArray(p.images) ? p.images[0] : "") ||
+            "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80"
+        }));
+      }
+
+      function renderProducts() {
+        const q = (searchInput?.value || "").trim().toLowerCase();
+        let filtered = allProducts.slice();
+
+        if (activeCat !== "all") {
+          filtered = filtered.filter((p) => p.category.includes(activeCat));
+        }
+        if (q) {
+          filtered = filtered.filter(
+            (p) =>
+              p.name.toLowerCase().includes(q) ||
+              p.category.toLowerCase().includes(q) ||
+              p.merchant.toLowerCase().includes(q)
+          );
+        }
+
+        const labelMap = {
+          all: "Featured Products",
+          men: "Men Collection",
+          women: "Women Collection",
+          shoes: "Shoes"
+        };
+        headingEl.textContent = q ? `Results for "${searchInput.value.trim()}"` : (labelMap[activeCat] || "Products");
+        viewAllEl.href = activeCat === "all" ? "pages/collection.html" : `pages/collection.html?category=${encodeURIComponent(activeCat)}`;
+
+        if (!filtered.length) {
+          gridEl.innerHTML = `
+            <div class="dp-card" style="grid-column:1/-1; padding:18px; text-align:center;">
+              <p style="margin:0 0 10px; font-weight:600;">No matching products found.</p>
+              <a href="pages/collection.html" class="dp-btn-open" style="display:inline-block; padding:8px 14px;">Browse Full Catalog</a>
+            </div>
+          `;
+          return;
+        }
+
+        gridEl.innerHTML = filtered.slice(0, 12).map((p, i) => {
+          const detailUrl = `pages/collection.html?product=${encodeURIComponent(p.id)}&category=${encodeURIComponent(p.category)}`;
+          return `
+            <article class="dp-card">
+              <a class="dp-card-img-wrap" href="${detailUrl}">
+                <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" loading="lazy" />
+              </a>
+              <div class="dp-card-body">
+                <a href="${detailUrl}" style="text-decoration:none;">
+                  <h2 class="dp-card-title">${escapeHtml(p.name)}</h2>
+                </a>
+                <div class="dp-card-price">ETB ${Math.round(p.price).toLocaleString()}</div>
+                <div class="dp-card-meta">
+                  <span class="dp-verified">✓ ${escapeHtml(p.merchant)}</span>
+                </div>
+                <div class="dp-card-actions">
+                  <a class="dp-btn-open" href="${detailUrl}">View</a>
+                  <button type="button" class="dp-btn-add" data-add-idx="${i}">+ Cart</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join("");
+
+        gridEl.querySelectorAll("[data-add-idx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const idx = Number(btn.getAttribute("data-add-idx"));
+            const item = filtered[idx];
+            if (item) addToCart(item);
+          });
+        });
+      }
+
+      function getFallbackProducts() {
+        const cfg = window.DROPPAY_CONFIG || {};
+        if (Array.isArray(window.DROPPAY_PRODUCTS) && window.DROPPAY_PRODUCTS.length) {
+          return normalizeProducts(window.DROPPAY_PRODUCTS);
+        }
+        if (Array.isArray(cfg.products) && cfg.products.length) {
+          return normalizeProducts(cfg.products);
+        }
+        return normalizeProducts([
+          {
+            id: "men-shirt-1",
+            name: "Men's Casual Cotton Shirt — Slim Fit",
+            price: 1250,
+            category: "men",
+            merchant: "Bole Fashion",
+            image: "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=600&q=80"
+          },
+          {
+            id: "women-dress-1",
+            name: "Elegant Red Evening Dress — Maxi",
+            price: 2400,
+            category: "women",
+            merchant: "Mercato Bridal",
+            image: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=600&q=80"
+          },
+          {
+            id: "shoes-runner-1",
+            name: "Running Sneakers — Everyday Fit",
+            price: 3800,
+            category: "shoes",
+            merchant: "Verified Store",
+            image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80"
+          },
+          {
+            id: "shoes-leather-1",
+            name: "Classic Leather Casual Sneaker",
+            price: 1950,
+            category: "shoes",
+            merchant: "Verified Merchant",
+            image: "https://images.unsplash.com/photo-1525966222134-fcfa99b8ae77?auto=format&fit=crop&w=600&q=80"
+          }
+        ]);
+      }
+
+      async function loadProducts() {
+        allProducts = getFallbackProducts();
+        renderProducts();
+        try {
+          const res = await fetch(`${API_BASE}/api/products`, { headers: { Accept: "application/json" } });
+          if (!res.ok) return;
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : (data.products || data.items || []);
+          if (list.length) {
+            allProducts = normalizeProducts(list);
+            renderProducts();
+          }
+        } catch (_) {
+          // Keep fallback items on cold start or offline
+        }
+      }
+
+      // Delivery fee sync
       try {
         const stored = JSON.parse(localStorage.getItem("droppay_config") || "{}");
         const fallback = window.DROPPAY_CONFIG || {};
         const fee = Number(stored.deliveryFee ?? fallback.deliveryFee ?? 150);
-        if (Number.isFinite(fee) && fee >= 0) {
-          el.textContent = `Standard delivery fee: ${Math.round(fee).toLocaleString()} ETB`;
+        if (deliveryEl && Number.isFinite(fee) && fee >= 0) {
+          deliveryEl.textContent = `Delivery: ${Math.round(fee).toLocaleString()} ETB`;
         }
       } catch (_) {}
+
+      // Category pills
+      document.querySelectorAll(".dp-cat-pill[data-cat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeCat = btn.getAttribute("data-cat") || "all";
+          document.querySelectorAll(".dp-cat-pill[data-cat]").forEach((b) => b.classList.remove("is-active"));
+          btn.classList.add("is-active");
+          renderProducts();
+        });
+      });
+
+      // Live filter + submit to collection.html
+      searchInput?.addEventListener("input", renderProducts);
+      searchForm?.addEventListener("submit", () => {
+        // Allows normal GET navigation to pages/collection.html?q=...
+      });
+
+      updateCartBadges();
+      loadProducts();
     })();
   </script>
 </body>
