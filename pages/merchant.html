@@ -169,6 +169,30 @@
       box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
     }
 
+    .dp-sub-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .dp-sub-tab {
+      flex: 1;
+      min-height: 40px;
+      border-radius: 11px;
+      border: 1px solid var(--dp-border);
+      background: #f8fafc;
+      color: var(--dp-muted);
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .dp-sub-tab.is-active {
+      background: var(--dp-primary);
+      color: #fff;
+      border-color: var(--dp-primary);
+    }
+
     .dp-m-field {
       display: flex;
       flex-direction: column;
@@ -310,6 +334,33 @@
       border-radius: 14px;
       background: #fff;
       margin-bottom: 10px;
+    }
+
+    .dp-order-head {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 8px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .dp-order-thumb {
+      width: 68px;
+      height: 68px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #f1f5f9;
+      border: 1px solid var(--dp-border);
+      flex: 0 0 auto;
+    }
+
+    .dp-order-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 10px;
+      font-size: 0.8rem;
+      color: #334155;
+      margin-top: 5px;
     }
 
     .dp-m-item-foot {
@@ -570,66 +621,78 @@
         <div id="merchantOrdersBody"></div>
       </div>
 
-      <!-- Tab 4: Payout & Stats -->
+      <!-- Tab 4: Payout & Security (Segmented) -->
       <div id="payoutTab" class="dp-m-card is-hidden">
-        <div class="dp-m-stats">
-          <div class="dp-m-stat"><span>Products</span><strong id="statTotalProducts">0</strong></div>
-          <div class="dp-m-stat"><span>In Stock</span><strong id="statInStock">0</strong></div>
-          <div class="dp-m-stat"><span>Orders</span><strong id="statTotalOrders">0</strong></div>
-          <div class="dp-m-stat"><span>Earned</span><strong id="statEarnedAmount">0 ETB</strong></div>
+        <div class="dp-sub-tabs" role="tablist">
+          <button type="button" id="subTabPayoutBtn" class="dp-sub-tab is-active">Payout &amp; Stats</button>
+          <button type="button" id="subTabSecurityBtn" class="dp-sub-tab">Change Password</button>
         </div>
 
-        <h2 style="margin:0 0 10px; font-size:1.05rem;">Store &amp; Payout</h2>
-        <form id="payoutForm">
-          <div class="dp-m-field">
-            <label for="profileStoreName">Store Name</label>
-            <input type="text" id="profileStoreName" required />
+        <div id="payoutSubPanel">
+          <div class="dp-m-stats">
+            <div class="dp-m-stat"><span>Products</span><strong id="statTotalProducts">0</strong></div>
+            <div class="dp-m-stat"><span>In Stock</span><strong id="statInStock">0</strong></div>
+            <div class="dp-m-stat"><span>Orders</span><strong id="statTotalOrders">0</strong></div>
+            <div class="dp-m-stat"><span>Earned</span><strong id="statEarnedAmount">0 ETB</strong></div>
           </div>
-          <div class="dp-m-field">
-            <label for="profileEmail">Email</label>
-            <input type="email" id="profileEmail" required />
-          </div>
-          <div class="dp-m-field">
-            <label for="profilePhone">Phone</label>
-            <input type="tel" id="profilePhone" required />
-          </div>
-          <div class="dp-m-field">
-            <label for="payMethod">Payout Method</label>
-            <select id="payMethod">
-              <option value="Telebirr">Telebirr</option>
-              <option value="Bank Transfer">Bank Transfer</option>
-            </select>
-          </div>
-          <div class="dp-m-field">
-            <label for="payBankName">Bank / Provider</label>
-            <input type="text" id="payBankName" required />
-          </div>
-          <div class="dp-m-field">
-            <label for="payAccountName">Account Holder</label>
-            <input type="text" id="payAccountName" required />
-          </div>
-          <div class="dp-m-field">
-            <label for="payAccountNumber">Account Number</label>
-            <input type="text" id="payAccountNumber" required />
-          </div>
-          <span id="payoutStatusMsg" class="dp-m-msg"></span>
-          <button type="submit" class="dp-m-btn">Save Payout</button>
-        </form>
 
-        <form id="changePasswordForm" style="margin-top:16px;" novalidate>
-          <h3 style="margin:0 0 8px; font-size:0.98rem;">Change Password</h3>
-          <div class="dp-m-field">
-            <input type="password" id="currentPasswordInput" placeholder="Current password" required />
-          </div>
-          <div class="dp-m-field">
-            <input type="password" id="newPasswordInput" placeholder="New password (min 6)" required />
-          </div>
-          <div class="dp-m-field">
-            <input type="password" id="confirmPasswordInput" placeholder="Confirm new password" required />
-          </div>
-          <span id="passwordChangeMsg" class="dp-m-msg"></span>
-          <button type="submit" class="dp-m-btn-sub">Update Password</button>
-        </form>
+          <h2 style="margin:0 0 10px; font-size:1.05rem;">Store &amp; Payout</h2>
+          <form id="payoutForm">
+            <div class="dp-m-field">
+              <label for="profileStoreName">Store Name</label>
+              <input type="text" id="profileStoreName" required />
+            </div>
+            <div class="dp-m-field">
+              <label for="profileEmail">Email</label>
+              <input type="email" id="profileEmail" required />
+            </div>
+            <div class="dp-m-field">
+              <label for="profilePhone">Phone</label>
+              <input type="tel" id="profilePhone" required />
+            </div>
+            <div class="dp-m-field">
+              <label for="payMethod">Payout Method</label>
+              <select id="payMethod">
+                <option value="Telebirr">Telebirr</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+              </select>
+            </div>
+            <div class="dp-m-field">
+              <label for="payBankName">Bank / Provider</label>
+              <input type="text" id="payBankName" required />
+            </div>
+            <div class="dp-m-field">
+              <label for="payAccountName">Account Holder</label>
+              <input type="text" id="payAccountName" required />
+            </div>
+            <div class="dp-m-field">
+              <label for="payAccountNumber">Account Number</label>
+              <input type="text" id="payAccountNumber" required />
+            </div>
+            <span id="payoutStatusMsg" class="dp-m-msg"></span>
+            <button type="submit" class="dp-m-btn">Save Payout</button>
+          </form>
+        </div>
+
+        <div id="securitySubPanel" class="is-hidden">
+          <form id="changePasswordForm" novalidate>
+            <h2 style="margin:0 0 10px; font-size:1.05rem;">Change Password</h2>
+            <div class="dp-m-field">
+              <label for="currentPasswordInput">Current Password</label>
+              <input type="password" id="currentPasswordInput" placeholder="Current password" required />
+            </div>
+            <div class="dp-m-field">
+              <label for="newPasswordInput">New Password</label>
+              <input type="password" id="newPasswordInput" placeholder="New password (min 6)" required />
+            </div>
+            <div class="dp-m-field">
+              <label for="confirmPasswordInput">Confirm New Password</label>
+              <input type="password" id="confirmPasswordInput" placeholder="Confirm new password" required />
+            </div>
+            <span id="passwordChangeMsg" class="dp-m-msg"></span>
+            <button type="submit" class="dp-m-btn">Update Password</button>
+          </form>
+        </div>
       </div>
     </section>
   </main>
@@ -668,6 +731,11 @@
       const loginForm = document.getElementById("loginForm");
       const registerForm = document.getElementById("registerForm");
       const forgotBox = document.getElementById("forgotPasswordBox");
+
+      const subTabPayoutBtn = document.getElementById("subTabPayoutBtn");
+      const subTabSecurityBtn = document.getElementById("subTabSecurityBtn");
+      const payoutSubPanel = document.getElementById("payoutSubPanel");
+      const securitySubPanel = document.getElementById("securitySubPanel");
 
       let merchantProducts = [];
       let merchantOrders = [];
@@ -800,6 +868,17 @@
         }
       });
 
+      function switchPayoutSubTab(mode) {
+        const isSecurity = mode === "security";
+        subTabPayoutBtn.classList.toggle("is-active", !isSecurity);
+        subTabSecurityBtn.classList.toggle("is-active", isSecurity);
+        payoutSubPanel.classList.toggle("is-hidden", isSecurity);
+        securitySubPanel.classList.toggle("is-hidden", !isSecurity);
+      }
+
+      subTabPayoutBtn.addEventListener("click", () => switchPayoutSubTab("payout"));
+      subTabSecurityBtn.addEventListener("click", () => switchPayoutSubTab("security"));
+
       function switchTab(tabId) {
         currentTab = tabId;
         ["postTab", "productsTab", "ordersTab", "payoutTab"].forEach((id) => {
@@ -810,6 +889,7 @@
         });
         if (tabId === "productsTab") renderProducts();
         if (tabId === "ordersTab") renderOrders();
+        if (tabId === "payoutTab") switchPayoutSubTab("payout");
       }
 
       bottomNav.querySelectorAll("button[data-mnav]").forEach((b) => {
@@ -830,6 +910,15 @@
       const fileInput = document.getElementById("prodImageFile");
       const galleryEl = document.getElementById("prodGalleryPreview");
       const clearImgBtn = document.getElementById("clearProdImagesBtn");
+
+      function findProductForOrderItem(o, it) {
+        const pid = it.productId || it.product_id || o.productId || o.product_id;
+        const pname = String(it.name || o.productName || o.name || "").trim().toLowerCase();
+        return merchantProducts.find((p) =>
+          (pid && String(p.id) === String(pid)) ||
+          (pname && String(p.name || p.title || "").trim().toLowerCase() === pname)
+        ) || null;
+      }
 
       function renderProducts() {
         const body = document.getElementById("merchantProductsBody");
@@ -945,20 +1034,54 @@
 
         body.innerHTML = list.map((o) => {
           const orderId = o.id || o.orderId || "";
-          const items = Array.isArray(o.items) ? o.items : [];
-          const first = items[0] || {};
-          const variantText = items.length
-            ? items.map((it) => `${escapeHtml(it.name || o.productName || "Item")} (${[it.size, it.color].filter(Boolean).join(" / ") || "Standard"}) ×${it.qty || it.quantity || 1}`).join(", ")
-            : `${escapeHtml(o.productName || "Item")} (${[first.size || o.size, first.color || o.color].filter(Boolean).join(" / ") || "Standard"})`;
+          const rawItems = Array.isArray(o.items) && o.items.length ? o.items : [o];
           const normStatus = normalizeStatus(o.status);
           const rawLabel = String(o.status || normStatus);
+
+          const itemsHtml = rawItems.map((it) => {
+            const prod = findProductForOrderItem(o, it);
+            const imgs = prod ? parseList(prod.images) : [];
+            const thumb = it.image || prod?.image || imgs[0] || o.image || "";
+            const name = it.name || prod?.name || o.productName || "Product";
+            const brand = it.brand || prod?.brand || o.brand || "—";
+            const color = it.color || o.color || "—";
+            const size = it.size || o.size || "—";
+            const qty = Number(it.qty || it.quantity || o.quantity || 1);
+            const price = Number(it.price || prod?.price || o.price || 0);
+
+            return `
+              <div class="dp-order-head">
+                ${thumb ? `<img class="dp-order-thumb" src="${escapeHtml(thumb)}" alt="${escapeHtml(name)}" />` : `<div class="dp-order-thumb"></div>`}
+                <div style="flex:1; min-width:0;">
+                  <div style="font-weight:800; font-size:0.92rem;">${escapeHtml(name)}</div>
+                  <div class="dp-order-meta-grid">
+                    <div><strong>Brand:</strong> ${escapeHtml(brand)}</div>
+                    <div><strong>Qty:</strong> ${qty}</div>
+                    <div><strong>Color:</strong> ${escapeHtml(color)}</div>
+                    <div><strong>Size:</strong> ${escapeHtml(size)}</div>
+                    <div><strong>Price:</strong> ETB ${price.toLocaleString()}</div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("");
+
+          const subtotal = Number(o.subtotal ?? o.total ?? 0);
+          const deliveryFee = Number(o.deliveryFee ?? o.delivery_fee ?? 0);
+          const total = Number(o.total ?? (subtotal + deliveryFee));
+
           return `
             <div class="dp-m-item-card">
-              <div style="font-weight:800; font-size:0.9rem;">#${escapeHtml(orderId)} • <span style="color:var(--dp-primary);">${escapeHtml(rawLabel)}</span></div>
-              <div style="font-size:0.84rem; color:#334155;">${variantText}</div>
-              <div style="font-size:0.78rem; color:var(--dp-muted);">${escapeHtml(o.customerName || "")} (${escapeHtml(o.customerPhone || o.phone || "")}) • ${escapeHtml(o.address || o.deliveryAddress || "")}</div>
+              <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div style="font-weight:800; font-size:0.9rem;">#${escapeHtml(orderId)} • <span style="color:var(--dp-primary);">${escapeHtml(rawLabel)}</span></div>
+                <div style="font-size:0.78rem; color:var(--dp-muted);">${escapeHtml(o.customerName || "")} • ${escapeHtml(o.customerPhone || o.phone || "")}</div>
+              </div>
+              ${itemsHtml}
+              <div style="font-size:0.8rem; color:#475569;"><strong>Address:</strong> ${escapeHtml(o.address || o.deliveryAddress || "—")}</div>
               <div class="dp-m-item-foot">
-                <strong style="font-size:0.86rem; color:var(--dp-primary-dark);">Total: ETB ${Number(o.total || 0).toLocaleString()}</strong>
+                <strong style="font-size:0.86rem; color:var(--dp-primary-dark);">
+                  Total: ETB ${total.toLocaleString()}${deliveryFee ? ` (Fee: ${deliveryFee.toLocaleString()})` : ""}
+                </strong>
                 <select class="dp-m-chip-btn" data-order-status="${escapeHtml(orderId)}">
                   ${statusOptions.map(([val, lbl]) => `<option value="${val}" ${normStatus === val ? "selected" : ""}>${lbl}</option>`).join("")}
                 </select>
