@@ -387,6 +387,17 @@
         const mediaApi = window.DropPayOrderMedia || window.orderMedia || null;
 
         Array.from(resultsEl.children).forEach((card) => {
+          const text = (card.textContent || '').trim();
+          const isEmptyOrLoading =
+            /No matching order found\.?/i.test(text) ||
+            /Searching orders\.\.\./i.test(text) ||
+            (!/Customer:/i.test(text) && !/Total:/i.test(text));
+
+          if (isEmptyOrLoading) {
+            card.querySelectorAll('.dp-track-thumb, [data-dp-injected-color]').forEach((el) => el.remove());
+            return;
+          }
+
           const imgUrl =
             cached?.selectedImage ||
             cached?.variantImage ||
@@ -406,15 +417,15 @@
 
           const addressVal =
             cached?.address || cached?.deliveryAddress || cached?.customerAddress || '';
-          if (addressVal && /Address:\s*$/m.test(card.textContent || '')) {
+          if (addressVal && /Address:\s*$/m.test(text)) {
             const addrNode = Array.from(card.querySelectorAll('*')).find(
               (el) => el.children.length === 0 && /^Address:\s*$/i.test((el.textContent || '').trim())
             );
             if (addrNode) addrNode.textContent = `Address: ${addressVal}`;
           }
 
-          const totalVal = Number(cached?.total ?? cached?.totalAmount ?? 0);
-          if (totalVal > 0 && /Total:\s*0\s*ETB/i.test(card.textContent || '')) {
+          const totalVal = Number(cached?.total ?? cached?.totalAmount ?? cached?.totalPrice ?? 0);
+          if (totalVal > 0 && /Total:\s*0\s*ETB/i.test(text)) {
             card.innerHTML = card.innerHTML.replace(
               /Total:\s*0\s*ETB/i,
               `Total: ${totalVal.toLocaleString()} ETB`
