@@ -1190,14 +1190,16 @@ app.get("/api/orders/track", async (req, res, next) => {
     const allRows = await stmtAllOrders.all();
     const all = await Promise.all(allRows.map(hydrateOrder));
 
-    const matches = all.filter((o) => {
-      if (upper.startsWith("BATCH-")) {
-        return String(o.batchId || "").toUpperCase() === upper;
-      }
-      if (String(o.orderId || "").toUpperCase() === upper) return true;
-      return phoneDigits.length >= 9 && cleanPhone(o.customerPhone || "") === phoneDigits;
-    });
-
+   const matches = all.filter((o) => {
+  if (!o) return false;
+  if (upper.startsWith("BATCH-")) {
+    return String(o.batchId || o.batch_id || "").toUpperCase() === upper;
+  }
+  const code = String(o.orderId || o.order_id || o.id || "").trim().toUpperCase();
+  if (code === upper) return true;
+  const rawPhone = o.customerPhone || o.customer_phone || o.phone || "";
+  return phoneDigits.length >= 9 && cleanPhone(rawPhone) === phoneDigits;
+});
     res.json({ ok: true, orders: matches });
   } catch (err) {
     next(err);
