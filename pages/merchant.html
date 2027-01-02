@@ -753,6 +753,8 @@
       <button type="button" id="dpLightboxCloseBtn" class="dp-lightbox-close">Close</button>
     </div>
     <img id="dpLightboxImg" src="" alt="Full product photo" />
+    <div id="dpLightboxThumbs" class="dp-m-gallery is-hidden" style="max-width:680px; width:100%; margin-top:0;"></div>
+  </div>
   </div>
 
   <script src="../js/data.js"></script>
@@ -903,36 +905,90 @@
         return lastRes;
       }
 
-      function openPhotoLightbox(src, caption) {
-        if (!src || !lightboxEl || !lightboxImg) return;
-        lightboxImg.src = src;
-        lightboxImg.alt = caption || "Full photo";
-        if (lightboxCaption) lightboxCaption.textContent = caption || "Photo";
-        lightboxEl.classList.remove("is-hidden");
-      }
+    let lightboxPhotos = [];
+let lightboxIndex = 0;
 
-      function closePhotoLightbox() {
-        if (!lightboxEl) return;
-        lightboxEl.classList.add("is-hidden");
-        if (lightboxImg) lightboxImg.src = "";
-      }
+function renderLightboxGallery() {
+  const thumbsEl = document.getElementById("dpLightboxThumbs");
+  if (!thumbsEl) return;
+  if (lightboxPhotos.length <= 1) {
+    thumbsEl.innerHTML = "";
+    thumbsEl.classList.add("is-hidden");
+    return;
+  }
+  thumbsEl.classList.remove("is-hidden");
+  thumbsEl.innerHTML = lightboxPhotos.map((src, i) => `
+    <img
+      src="${escapeHtml(src)}"
+      alt="Photo ${i + 1}"
+    style="aspect-ratio:1/1; height:64px; width:64px; object-fit:cover; cursor:pointer; border-radius:8px; border:2px solid ${i === lightboxIndex ? "#14b89a" : "transparent"}; opacity:${i === lightboxIndex ? "1" : "0.6"};"
+    />
+  `).join("");
 
-      lightboxCloseBtn?.addEventListener("click", closePhotoLightbox);
-      lightboxEl?.addEventListener("click", (e) => {
-        if (e.target === lightboxEl) closePhotoLightbox();
-      });
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && lightboxEl && !lightboxEl.classList.contains("is-hidden")) {
-          closePhotoLightbox();
-        }
-      });
-      document.addEventListener("click", (e) => {
-        const img = e.target.closest("img[data-zoom-src]");
-        if (!img) return;
-        const src = img.getAttribute("data-zoom-src");
-        if (!src) return;
-        openPhotoLightbox(src, img.getAttribute("data-zoom-caption") || img.alt || "Photo");
-      });
+  thumbsEl.querySelectorAll("[data-lb-idx]").forEach((el) => {
+    el.addEventListener("click", () => {
+      lightboxIndex = Number(el.getAttribute("data-lb-idx")) || 0;
+      lightboxImg.src = lightboxPhotos[lightboxIndex];
+      if (lightboxCaption && lightboxPhotos.length > 1) {
+        const base = (lightboxCaption.textContent || "Photo").replace(/\s*\(\d+\/\d+\)$/, "");
+        lightboxCaption.textContent = `${base} (${lightboxIndex + 1}/${lightboxPhotos.length})`;
+      }
+      renderLightboxGallery();
+    });
+  });
+}
+
+function openPhotoLightbox(src, caption, photos = []) {
+  if (!src || !lightboxEl || !lightboxImg) return;
+  const unique = Array.from(new Set([src, ...(Array.isArray(photos) ? photos : [])].filter(Boolean)));
+  lightboxPhotos = unique;
+  lightboxIndex = Math.max(0, unique.indexOf(src));
+  lightboxImg.src = lightboxPhotos[lightboxIndex];
+  lightboxImg.alt = caption || "Full photo";
+  if (lightboxCaption) {
+    lightboxCaption.textContent = unique.length > 1
+      ? `${caption || "Photo"} (${lightboxIndex + 1}/${unique.length})`
+      : (caption || "Photo");
+  }
+  renderLightboxGallery();
+  lightboxEl.classList.remove("is-hidden");
+}
+
+function closePhotoLightbox() {
+  if (!lightboxEl) return;
+  lightboxEl.classList.add("is-hidden");
+  if (lightboxImg) lightboxImg.src = "";
+  lightboxPhotos = [];
+  lightboxIndex = 0;
+  renderLightboxGallery();
+}
+
+lightboxCloseBtn?.addEventListener("click", closePhotoLightbox);
+lightboxEl?.addEventListener("click", (e) => {
+  if (e.target === lightboxEl) closePhotoLightbox();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && lightboxEl && !lightboxEl.classList.contains("is-hidden")) {
+    closePhotoLightbox();
+  }
+});
+document.addEventListener("click", (e) => {
+  const img = e.target.closest("img[data-zoom-src]");
+  if (!img) return;
+  const src = img.getAttribute("data-zoom-src");
+  if (!src) return;
+  const caption = img.getAttribute("data-zoom-caption") || img.alt || "Photo";
+  const prod = Array.isArray(merchantProducts)
+    ? merchantProducts.find((p) => {
+        const imgs = [p.image, ...(typeof parseList === "function" ? parseList(p.images) : [])].filter(Boolean);
+        return imgs.includes(src);
+      })
+    : null;
+  const photos = prod
+    ? [prod.image, ...(typeof parseList === "function" ? parseList(prod.images) : [])].filter(Boolean)
+    : [];
+  openPhotoLightbox(src, caption, photos);
+});
 
       function bindToggle(btnId, inputId) {
         const btn = document.getElementById(btnId);
