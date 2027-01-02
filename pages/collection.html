@@ -990,40 +990,58 @@
           const subtotal = cart.reduce((sum, x) => sum + Number(x.price || 0) * (Number(x.qty) || 1), 0);
           const deliveryFee = typeof getDeliveryFee === "function" ? getDeliveryFee() : 150;
 
-          const cleanItems = cart.map((x) => ({
-            id: x.id,
-            productId: x.id,
-            name: x.name,
-            price: Number(x.price || 0),
-            qty: Number(x.qty || 1),
-            quantity: Number(x.qty || 1),
-            size: x.size || "",
-            color: x.color || ""
-          }));
+         const firstImage =
+  firstItem.selectedImage ||
+  firstItem.variantImage ||
+  firstItem.image ||
+  "";
 
-          const res = await fetch(`${API_BASE}/api/orders`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Idempotency-Key": idempotencyKey
-            },
-            body: JSON.stringify({
-              productId: firstItem.id || "",
-              productName: firstItem.name || cart.map((x) => x.name).join(", "),
-              quantity: totalQty,
-              unitPrice: Number(firstItem.price || 0),
-              customerName: name,
-              customerPhone: phone,
-              phone,
-              address,
-              deliveryAddress: address,
-              paymentMethod: "COD",
-              deliveryFee,
-              subtotal,
-              total: subtotal + deliveryFee,
-              items: cleanItems
-            })
-          });
+const cleanItems = cart.map((x) => {
+  const itemImg = x.selectedImage || x.variantImage || x.image || "";
+  return {
+    id: x.id,
+    productId: x.id,
+    name: x.name,
+    image: itemImg,
+    selectedImage: itemImg,
+    variantImage: itemImg,
+    price: Number(x.price || 0),
+    qty: Number(x.qty || 1),
+    quantity: Number(x.qty || 1),
+    size: x.size || "",
+    color: x.color || ""
+  };
+});
+
+const res = await fetch(`${API_BASE}/api/orders`, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "Idempotency-Key": idempotencyKey
+  },
+  body: JSON.stringify({
+    productId: firstItem.id || "",
+    productName: firstItem.name || cart.map((x) => x.name).join(", "),
+    image: firstImage,
+    selectedImage: firstImage,
+    variantImage: firstImage,
+    size: firstItem.size || "",
+    color: firstItem.color || "",
+    quantity: totalQty,
+    unitPrice: Number(firstItem.price || 0),
+    customerName: name,
+    customerPhone: phone,
+    phone,
+    address,
+    deliveryAddress: address,
+    paymentMethod: "COD",
+    deliveryFee,
+    subtotal,
+    total: subtotal + deliveryFee,
+    items: cleanItems
+  })
+});
+
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || "Order failed");
 
