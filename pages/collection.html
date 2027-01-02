@@ -7,7 +7,7 @@
   <title>Collection — DropPay</title>
   <link rel="stylesheet" href="../css/style.css" />
   <link rel="manifest" href="../manifest.webmanifest" />
-<link rel="stylesheet" href="../css/dp-mobile.css" />
+  <link rel="stylesheet" href="../css/dp-mobile.css" />
   <style>
     :root {
       --dp-primary: #0f5c4d;
@@ -71,10 +71,7 @@
       font-size: 0.82rem;
     }
 
-    .dp-top-actions {
-      display: flex;
-      gap: 8px;
-    }
+    .dp-top-actions { display: flex; gap: 8px; }
 
     .dp-icon-btn {
       position: relative;
@@ -185,17 +182,8 @@
       margin: 2px 2px 10px;
     }
 
-    .dp-page-title {
-      margin: 0;
-      font-size: 1.05rem;
-      font-weight: 800;
-    }
-
-    .dp-count {
-      font-size: 0.78rem;
-      color: var(--dp-muted);
-      font-weight: 600;
-    }
+    .dp-page-title { margin: 0; font-size: 1.05rem; font-weight: 800; }
+    .dp-count { font-size: 0.78rem; color: var(--dp-muted); font-weight: 600; }
 
     .dp-grid {
       display: grid;
@@ -204,10 +192,7 @@
     }
 
     @media (min-width: 768px) {
-      .dp-grid {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 12px;
-      }
+      .dp-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     }
 
     .dp-card {
@@ -219,27 +204,9 @@
       flex-direction: column;
     }
 
-    .dp-card-img {
-      aspect-ratio: 1 / 1;
-      background: #f1f5f9;
-      cursor: pointer;
-      overflow: hidden;
-    }
-
-    .dp-card-img img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .dp-card-body {
-      padding: 8px 9px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      flex: 1;
-    }
+    .dp-card-img { aspect-ratio: 1 / 1; background: #f1f5f9; cursor: pointer; overflow: hidden; }
+    .dp-card-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .dp-card-body { padding: 8px 9px 10px; display: flex; flex-direction: column; gap: 5px; flex: 1; }
 
     .dp-card-title {
       margin: 0;
@@ -253,27 +220,9 @@
       cursor: pointer;
     }
 
-    .dp-card-price {
-      font-size: 0.95rem;
-      font-weight: 800;
-      color: var(--dp-primary-dark);
-    }
-
-    .dp-card-meta {
-      font-size: 0.72rem;
-      color: #0f766e;
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .dp-card-actions {
-      margin-top: auto;
-      display: flex;
-      gap: 6px;
-      padding-top: 4px;
-    }
+    .dp-card-price { font-size: 0.95rem; font-weight: 800; color: var(--dp-primary-dark); }
+    .dp-card-meta { font-size: 0.72rem; color: #0f766e; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dp-card-actions { margin-top: auto; display: flex; gap: 6px; padding-top: 4px; }
 
     .dp-btn-secondary {
       flex: 1;
@@ -299,7 +248,6 @@
       cursor: pointer;
     }
 
-    /* Bottom Sheet / Drawer */
     .dp-backdrop {
       position: fixed;
       inset: 0;
@@ -331,11 +279,7 @@
       border-bottom: 1px solid var(--dp-border);
     }
 
-    .dp-sheet-title {
-      margin: 0;
-      font-size: 0.98rem;
-      font-weight: 800;
-    }
+    .dp-sheet-title { margin: 0; font-size: 0.98rem; font-weight: 800; }
 
     .dp-close-btn {
       border: 0;
@@ -349,21 +293,8 @@
       cursor: pointer;
     }
 
-    .dp-sheet-body {
-      padding: 14px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .dp-detail-img {
-      width: 100%;
-      max-height: 300px;
-      object-fit: cover;
-      border-radius: 12px;
-      background: #f1f5f9;
-    }
+    .dp-sheet-body { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .dp-detail-img { width: 100%; max-height: 300px; object-fit: cover; border-radius: 12px; background: #f1f5f9; }
 
     .dp-sheet-footer {
       padding: 10px 14px calc(10px + var(--dp-safe-bottom));
@@ -374,64 +305,16 @@
     }
 
     .dp-sheet-footer .dp-btn-secondary,
-    .dp-sheet-footer .dp-btn-primary {
-      min-height: 46px;
-      font-size: 0.9rem;
-    }
+    .dp-sheet-footer .dp-btn-primary { min-height: 46px; font-size: 0.9rem; }
 
-    .dp-cart-item {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--dp-border);
-    }
+    .dp-cart-item { display: flex; gap: 10px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--dp-border); }
+    .dp-cart-item img { width: 58px; height: 58px; border-radius: 8px; object-fit: cover; background: #f1f5f9; }
+    .dp-qty-box { display: inline-flex; align-items: center; gap: 6px; }
+    .dp-qty-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--dp-border); background: #f8fafc; font-weight: 700; cursor: pointer; }
+    .dp-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+    .dp-field label { font-size: 0.8rem; font-weight: 700; color: #334155; }
+    .dp-field input { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; font-size: 0.92rem; }
 
-    .dp-cart-item img {
-      width: 58px;
-      height: 58px;
-      border-radius: 8px;
-      object-fit: cover;
-      background: #f1f5f9;
-    }
-
-    .dp-qty-box {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .dp-qty-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
-      border: 1px solid var(--dp-border);
-      background: #f8fafc;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .dp-field {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin-bottom: 8px;
-    }
-
-    .dp-field label {
-      font-size: 0.8rem;
-      font-weight: 700;
-      color: #334155;
-    }
-
-    .dp-field input {
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 0.92rem;
-    }
-
-    /* Bottom Navigation */
     .dp-bottom-nav {
       position: fixed;
       left: 0;
@@ -498,10 +381,7 @@
       white-space: nowrap;
     }
 
-    .dp-toast.is-show {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
+    .dp-toast.is-show { opacity: 1; transform: translateX(-50%) translateY(0); }
   </style>
 </head>
 <body class="dp-mobile-page">
@@ -521,12 +401,7 @@
     </div>
 
     <div class="dp-search-box">
-      <input
-        type="search"
-        id="searchInput"
-        placeholder="Search by product name or brand..."
-        aria-label="Search products"
-      />
+      <input type="search" id="searchInput" placeholder="Search by product name or brand..." aria-label="Search products" />
       <button type="button" id="clearSearchBtn" class="dp-search-clear">Clear</button>
     </div>
   </header>
@@ -543,11 +418,9 @@
       <h1 id="collectionTitle" class="dp-page-title">All Products</h1>
       <span id="resultCount" class="dp-count">0 items</span>
     </div>
-
     <section id="productGrid" class="dp-grid" aria-live="polite"></section>
   </main>
 
-  <!-- Product Detail Bottom Sheet -->
   <div id="detailBackdrop" class="dp-backdrop" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
     <div class="dp-sheet">
       <div class="dp-sheet-head">
@@ -562,7 +435,6 @@
     </div>
   </div>
 
-  <!-- Cart & COD Checkout Bottom Sheet -->
   <div id="cartBackdrop" class="dp-backdrop" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
     <div class="dp-sheet">
       <div class="dp-sheet-head">
@@ -684,53 +556,157 @@
         document.getElementById("bottomCartBadge").textContent = String(total);
       }
 
-     function addToCart(product, qty = 1, opts = {}) {
-  const cart = readCart();
-  const id = String(product.id);
-  const size = String(opts.size || product.size || "").trim();
-  const color = String(opts.color || product.color || "").trim();
-  const image = opts.image || product.image || "";
+      function parseList(val) {
+        if (Array.isArray(val)) return val.map((x) => String(x).trim()).filter(Boolean);
+        if (typeof val === "string") {
+          try {
+            const parsed = JSON.parse(val);
+            if (Array.isArray(parsed)) return parsed.map((x) => String(x).trim()).filter(Boolean);
+          } catch (_) {}
+          return val.split(",").map((x) => x.trim()).filter(Boolean);
+        }
+        return [];
+      }
 
-  const found = cart.find(
-    (x) =>
-      String(x.id) === id &&
-      String(x.size || "").trim() === size &&
-      String(x.color || "").trim() === color
-  );
+      function getProductImages(product) {
+        const list = [];
+        parseList(product && product.images).forEach((u) => {
+          if (u && !list.includes(u)) list.push(u);
+        });
+        if (product && product.image && !list.includes(product.image)) list.unshift(product.image);
+        return list;
+      }
 
-  if (found) {
-    found.qty = (Number(found.qty) || 1) + qty;
-    if (image && !found.image) found.image = image;
-  } else {
-    cart.push({
-      id,
-      name: product.name,
-      price: Number(product.price || 0),
-      image,
-      size,
-      color,
-      category: product.category || "all",
-      qty
-    });
-  }
+      function mountDetailExtras(product) {
+        const imgs = getProductImages(product);
+        const sizes = parseList(product && product.sizes);
+        const colors = parseList(product && product.colors);
+
+        let selectedSize = sizes[0] || "";
+        let selectedColor = colors[0] || "";
+        let activeImage = imgs[0] || (product && product.image) || "";
+
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-top:8px;";
+
+        if (imgs.length > 1) {
+          const gal = document.createElement("div");
+          gal.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+          imgs.forEach((url) => {
+            const thumb = document.createElement("img");
+            thumb.src = url;
+            thumb.alt = product.name || "";
+            thumb.style.cssText = "width:54px;height:54px;object-fit:cover;border-radius:8px;cursor:pointer;border:2px solid transparent;";
+            if (url === activeImage) thumb.style.borderColor = "#0f766e";
+            thumb.addEventListener("click", () => {
+              activeImage = url;
+              const mainImg = detailBody.querySelector(".dp-detail-img");
+              if (mainImg) mainImg.src = url;
+              gal.querySelectorAll("img").forEach((el) => {
+                el.style.borderColor = el.src === url ? "#0f766e" : "transparent";
+              });
+            });
+            gal.appendChild(thumb);
+          });
+          wrap.appendChild(gal);
+        }
+
+        function makeGroup(label, values, onPick) {
+          if (!values.length) return;
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+          const lbl = document.createElement("span");
+          lbl.textContent = label + ":";
+          lbl.style.cssText = "font-size:0.82rem;font-weight:700;color:#334155;";
+          row.appendChild(lbl);
+
+          values.forEach((v, idx) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = v;
+            btn.style.cssText = "padding:4px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:0.8rem;cursor:pointer;";
+            if (idx === 0) {
+              btn.style.background = "#0f766e";
+              btn.style.color = "#fff";
+              btn.style.borderColor = "#0f766e";
+            }
+            btn.addEventListener("click", () => {
+              onPick(v);
+              row.querySelectorAll("button").forEach((b) => {
+                b.style.background = "#fff";
+                b.style.color = "#0f172a";
+                b.style.borderColor = "#cbd5e1";
+              });
+              btn.style.background = "#0f766e";
+              btn.style.color = "#fff";
+              btn.style.borderColor = "#0f766e";
+            });
+            row.appendChild(btn);
+          });
+          wrap.appendChild(row);
+        }
+
+        makeGroup("Size", sizes, (v) => { selectedSize = v; });
+        makeGroup("Color", colors, (v) => { selectedColor = v; });
+        detailBody.appendChild(wrap);
+
+        return () => ({ selectedSize, selectedColor, image: activeImage });
+      }
+
+      function addToCart(product, qty = 1, opts = {}) {
+        const cart = readCart();
+        const id = String(product.id);
+        const size = String(opts.size || product.size || "").trim();
+        const color = String(opts.color || product.color || "").trim();
+        const image = opts.image || product.image || "";
+
+        const found = cart.find(
+          (x) =>
+            String(x.id) === id &&
+            String(x.size || "").trim() === size &&
+            String(x.color || "").trim() === color
+        );
+
+        if (found) {
+          found.qty = (Number(found.qty) || 1) + qty;
+          if (image && !found.image) found.image = image;
+        } else {
+          cart.push({
+            id,
+            name: product.name,
+            price: Number(product.price || 0),
+            image,
+            size,
+            color,
+            category: product.category || "all",
+            qty
+          });
+        }
+
         writeCart(cart);
         showToast("Added to cart");
       }
 
       function normalizeProducts(list) {
-        return (Array.isArray(list) ? list : []).map((p, i) => ({
-          id: p.id ?? p.slug ?? i,
-          name: p.name || p.title || "Product",
-          price: Number(p.price ?? p.unitPrice ?? 0),
-          category: String(p.category || p.collection || "all").toLowerCase(),
-          merchant: p.merchantName || p.merchant || p.store || "Verified Merchant",
-          description: p.description || "Cash on delivery available. Confirmed by call before dispatch.",
-          image:
-            p.image ||
-            p.imageUrl ||
-            (Array.isArray(p.images) ? p.images[0] : "") ||
-            "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80"
-        }));
+        return (Array.isArray(list) ? list : []).map((p, i) => {
+          const images = getProductImages(p);
+          return {
+            id: p.id ?? p.slug ?? i,
+            name: p.name || p.title || "Product",
+            price: Number(p.price ?? p.unitPrice ?? 0),
+            category: String(p.category || p.collection || "all").toLowerCase(),
+            merchant: p.merchantName || p.merchant || p.store || "Verified Merchant",
+            description: p.description || "Cash on delivery available. Confirmed by call before dispatch.",
+            images,
+            sizes: parseList(p.sizes),
+            colors: parseList(p.colors),
+            image:
+              images[0] ||
+              p.image ||
+              p.imageUrl ||
+              "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80"
+          };
+        });
       }
 
       function getFallbackProducts() {
@@ -748,6 +724,8 @@
             price: 1250,
             category: "men",
             merchant: "Bole Fashion",
+            sizes: ["S", "M", "L", "XL"],
+            colors: ["White", "Navy"],
             image: "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=600&q=80"
           },
           {
@@ -756,6 +734,8 @@
             price: 2400,
             category: "women",
             merchant: "Mercato Bridal",
+            sizes: ["S", "M", "L"],
+            colors: ["Red", "Black"],
             image: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=600&q=80"
           },
           {
@@ -764,6 +744,8 @@
             price: 3800,
             category: "shoes",
             merchant: "Verified Store",
+            sizes: ["40", "41", "42", "43"],
+            colors: ["Black/White", "Red"],
             image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80"
           },
           {
@@ -772,6 +754,8 @@
             price: 1950,
             category: "shoes",
             merchant: "Verified Merchant",
+            sizes: ["40", "41", "42", "44"],
+            colors: ["Brown", "White"],
             image: "https://images.unsplash.com/photo-1525966222134-fcfa99b8ae77?auto=format&fit=crop&w=600&q=80"
           }
         ]);
@@ -811,20 +795,29 @@
         placeOrderBtn.disabled = false;
         checkoutFormWrap.style.display = "block";
 
-        cartItemsList.innerHTML = cart.map((item, idx) => `
-          <div class="dp-cart-item">
-            <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
-            <div style="flex:1; min-width:0;">
-              <div style="font-size:0.85rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.name)}</div>
-              <div style="font-size:0.8rem; color:var(--dp-primary-dark); font-weight:700;">ETB ${Math.round(item.price).toLocaleString()}</div>
+        cartItemsList.innerHTML = cart.map((item, idx) => {
+          const metaParts = [];
+          if (item.size) metaParts.push(`Size: ${escapeHtml(item.size)}`);
+          if (item.color) metaParts.push(`Color: ${escapeHtml(item.color)}`);
+          const metaHtml = metaParts.length
+            ? `<div style="font-size:0.74rem; color:#475569; margin-top:2px;">${metaParts.join(" • ")}</div>`
+            : "";
+          return `
+            <div class="dp-cart-item">
+              <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:0.85rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.name)}</div>
+                ${metaHtml}
+                <div style="font-size:0.8rem; color:var(--dp-primary-dark); font-weight:700;">ETB ${Math.round(item.price).toLocaleString()}</div>
+              </div>
+              <div class="dp-qty-box">
+                <button type="button" class="dp-qty-btn" data-qty-delta="-1" data-idx="${idx}">-</button>
+                <span style="min-width:20px; text-align:center; font-weight:700;">${item.qty}</span>
+                <button type="button" class="dp-qty-btn" data-qty-delta="1" data-idx="${idx}">+</button>
+              </div>
             </div>
-            <div class="dp-qty-box">
-              <button type="button" class="dp-qty-btn" data-qty-delta="-1" data-idx="${idx}">-</button>
-              <span style="min-width:20px; text-align:center; font-weight:700;">${item.qty}</span>
-              <button type="button" class="dp-qty-btn" data-qty-delta="1" data-idx="${idx}">+</button>
-            </div>
-          </div>
-        `).join("");
+          `;
+        }).join("");
 
         cartItemsList.querySelectorAll("[data-qty-delta]").forEach((btn) => {
           btn.addEventListener("click", () => {
@@ -927,7 +920,6 @@
         } catch (_) {}
       }
 
-      // Events
       document.querySelectorAll(".dp-cat-pill[data-cat]").forEach((btn) => {
         btn.addEventListener("click", () => {
           activeCat = btn.getAttribute("data-cat") || "all";
@@ -946,26 +938,26 @@
       detailBackdrop.addEventListener("click", (e) => { if (e.target === detailBackdrop) detailBackdrop.classList.remove("is-open"); });
 
       detailAddCartBtn.addEventListener("click", () => {
-  if (!activeDetailProduct) return;
-  const sel = typeof currentDetailGetter === "function" ? (currentDetailGetter() || {}) : {};
-  addToCart(activeDetailProduct, 1, {
-    size: sel.selectedSize || "",
-    color: sel.selectedColor || "",
-    image: sel.image || ""
-  });
-});
+        if (!activeDetailProduct) return;
+        const sel = typeof currentDetailGetter === "function" ? (currentDetailGetter() || {}) : {};
+        addToCart(activeDetailProduct, 1, {
+          size: sel.selectedSize || "",
+          color: sel.selectedColor || "",
+          image: sel.image || ""
+        });
+      });
 
-detailOrderNowBtn.addEventListener("click", () => {
-  if (!activeDetailProduct) return;
-  const sel = typeof currentDetailGetter === "function" ? (currentDetailGetter() || {}) : {};
-  addToCart(activeDetailProduct, 1, {
-    size: sel.selectedSize || "",
-    color: sel.selectedColor || "",
-    image: sel.image || ""
-  });
-  detailBackdrop.classList.remove("is-open");
-  openCart();
-});
+      detailOrderNowBtn.addEventListener("click", () => {
+        if (!activeDetailProduct) return;
+        const sel = typeof currentDetailGetter === "function" ? (currentDetailGetter() || {}) : {};
+        addToCart(activeDetailProduct, 1, {
+          size: sel.selectedSize || "",
+          color: sel.selectedColor || "",
+          image: sel.image || ""
+        });
+        detailBackdrop.classList.remove("is-open");
+        openCart();
+      });
 
       document.getElementById("openCartTopBtn").addEventListener("click", openCart);
       document.getElementById("openCartNavBtn").addEventListener("click", openCart);
@@ -993,46 +985,45 @@ detailOrderNowBtn.addEventListener("click", () => {
         const idempotencyKey = `dp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
         try {
-        const cart = readCart();
-        const firstItem = cart[0] || {};
-        const totalQty = cart.reduce((sum, x) => sum + (Number(x.qty) || 1), 0);
-        const subtotal = cart.reduce((sum, x) => sum + Number(x.price || 0) * (Number(x.qty) || 1), 0);
-        const deliveryFee = typeof getDeliveryFee === "function" ? getDeliveryFee() : 150;
+          const firstItem = cart[0] || {};
+          const totalQty = cart.reduce((sum, x) => sum + (Number(x.qty) || 1), 0);
+          const subtotal = cart.reduce((sum, x) => sum + Number(x.price || 0) * (Number(x.qty) || 1), 0);
+          const deliveryFee = typeof getDeliveryFee === "function" ? getDeliveryFee() : 150;
 
-       const cleanItems = cart.map((x) => ({
-  id: x.id,
-  productId: x.id,
-  name: x.name,
-  price: Number(x.price || 0),
-  qty: Number(x.qty || 1),
-  quantity: Number(x.qty || 1),
-  size: x.size || "",
-  color: x.color || ""
-})); 
+          const cleanItems = cart.map((x) => ({
+            id: x.id,
+            productId: x.id,
+            name: x.name,
+            price: Number(x.price || 0),
+            qty: Number(x.qty || 1),
+            quantity: Number(x.qty || 1),
+            size: x.size || "",
+            color: x.color || ""
+          }));
 
-        const res = await fetch(`${API_BASE}/api/orders`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Idempotency-Key": idempotencyKey
-          },
-          body: JSON.stringify({
-            productId: firstItem.id || "",
-            productName: firstItem.name || cart.map((x) => x.name).join(", "),
-            quantity: totalQty,
-            unitPrice: Number(firstItem.price || 0),
-            customerName: name,
-            customerPhone: phone,
-            phone,
-            address,
-            deliveryAddress: address,
-            paymentMethod: "COD",
-            deliveryFee,
-            subtotal,
-            total: subtotal + deliveryFee,
-            items: cleanItems
-          })
-        });
+          const res = await fetch(`${API_BASE}/api/orders`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Idempotency-Key": idempotencyKey
+            },
+            body: JSON.stringify({
+              productId: firstItem.id || "",
+              productName: firstItem.name || cart.map((x) => x.name).join(", "),
+              quantity: totalQty,
+              unitPrice: Number(firstItem.price || 0),
+              customerName: name,
+              customerPhone: phone,
+              phone,
+              address,
+              deliveryAddress: address,
+              paymentMethod: "COD",
+              deliveryFee,
+              subtotal,
+              total: subtotal + deliveryFee,
+              items: cleanItems
+            })
+          });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || "Order failed");
 
