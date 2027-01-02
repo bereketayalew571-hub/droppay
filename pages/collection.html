@@ -969,20 +969,44 @@
         const idempotencyKey = `dp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
         try {
-          const res = await fetch(`${API_BASE}/api/orders`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Idempotency-Key": idempotencyKey
-            },
-            body: JSON.stringify({
-              customerName: name,
-              phone,
-              address,
-              paymentMethod: "COD",
-              items: cart
-            })
-          });
+        const cart = readCart();
+        const firstItem = cart[0] || {};
+        const totalQty = cart.reduce((sum, x) => sum + (Number(x.qty) || 1), 0);
+        const subtotal = cart.reduce((sum, x) => sum + Number(x.price || 0) * (Number(x.qty) || 1), 0);
+        const deliveryFee = typeof getDeliveryFee === "function" ? getDeliveryFee() : 150;
+
+        const cleanItems = cart.map((x) => ({
+          id: x.id,
+          productId: x.id,
+          name: x.name,
+          price: Number(x.price || 0),
+          qty: Number(x.qty || 1),
+          quantity: Number(x.qty || 1)
+        }));
+
+        const res = await fetch(`${API_BASE}/api/orders`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey
+          },
+          body: JSON.stringify({
+            productId: firstItem.id || "",
+            productName: firstItem.name || cart.map((x) => x.name).join(", "),
+            quantity: totalQty,
+            unitPrice: Number(firstItem.price || 0),
+            customerName: name,
+            customerPhone: phone,
+            phone,
+            address,
+            deliveryAddress: address,
+            paymentMethod: "COD",
+            deliveryFee,
+            subtotal,
+            total: subtotal + deliveryFee,
+            items: cleanItems
+          })
+        });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || "Order failed");
 
