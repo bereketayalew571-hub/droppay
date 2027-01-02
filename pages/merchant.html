@@ -193,6 +193,15 @@
       border-color: var(--dp-primary);
     }
 
+    .dp-tab-banner {
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
     .dp-m-field {
       display: flex;
       flex-direction: column;
@@ -254,23 +263,6 @@
       cursor: pointer;
       margin-top: 8px;
     }
-
-    .dp-m-stats {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-
-    .dp-m-stat {
-      background: #f8fafc;
-      border: 1px solid var(--dp-border);
-      border-radius: 12px;
-      padding: 12px;
-    }
-
-    .dp-m-stat span { font-size: 0.75rem; color: var(--dp-muted); font-weight: 600; display: block; }
-    .dp-m-stat strong { font-size: 1.15rem; color: var(--dp-primary-dark); }
 
     .dp-m-gallery {
       display: grid;
@@ -654,11 +646,19 @@
 
       <!-- Tab 2: My Products -->
       <div id="productsTab" class="is-hidden">
+        <div class="dp-m-card dp-tab-banner">
+          <strong style="font-size:0.9rem;">Products: <span id="hdrProductsCount">0</span></strong>
+          <span style="font-size:0.84rem; color:var(--dp-primary-dark); font-weight:700;">In Stock: <span id="hdrInStockCount">0</span></span>
+        </div>
         <div id="merchantProductsBody" class="dp-products-grid"></div>
       </div>
 
       <!-- Tab 3: Orders -->
       <div id="ordersTab" class="is-hidden">
+        <div class="dp-m-card dp-tab-banner">
+          <strong style="font-size:0.9rem;">Orders: <span id="hdrOrdersCount">0</span></strong>
+          <span style="font-size:0.84rem; color:var(--dp-primary-dark); font-weight:700;">Earned: <span id="hdrEarnedAmount">0 ETB</span></span>
+        </div>
         <div class="dp-m-card" style="padding:10px 12px;">
           <select id="merchantOrderFilter">
             <option value="active">Active Orders</option>
@@ -672,18 +672,11 @@
       <!-- Tab 4: Payout & Security (Segmented) -->
       <div id="payoutTab" class="dp-m-card is-hidden">
         <div class="dp-sub-tabs" role="tablist">
-          <button type="button" id="subTabPayoutBtn" class="dp-sub-tab is-active">Payout &amp; Stats</button>
+          <button type="button" id="subTabPayoutBtn" class="dp-sub-tab is-active">Payout</button>
           <button type="button" id="subTabSecurityBtn" class="dp-sub-tab">Change Password</button>
         </div>
 
         <div id="payoutSubPanel">
-          <div class="dp-m-stats">
-            <div class="dp-m-stat"><span>Products</span><strong id="statTotalProducts">0</strong></div>
-            <div class="dp-m-stat"><span>In Stock</span><strong id="statInStock">0</strong></div>
-            <div class="dp-m-stat"><span>Orders</span><strong id="statTotalOrders">0</strong></div>
-            <div class="dp-m-stat"><span>Earned</span><strong id="statEarnedAmount">0 ETB</strong></div>
-          </div>
-
           <h2 style="margin:0 0 10px; font-size:1.05rem;">Store &amp; Payout</h2>
           <form id="payoutForm">
             <div class="dp-m-field">
@@ -801,6 +794,7 @@
       let merchantProducts = [];
       let merchantOrders = [];
       let currentTab = "postTab";
+      let ordersPollTimer = null;
 
       function toast(msg) {
         toastEl.textContent = msg;
@@ -844,7 +838,26 @@
         return localStorage.getItem(TOKEN_KEY) || "";
       }
 
+      function stopOrdersPolling() {
+        if (ordersPollTimer) {
+          clearInterval(ordersPollTimer);
+          ordersPollTimer = null;
+        }
+      }
+
+      function startOrdersPolling() {
+        stopOrdersPolling();
+        ordersPollTimer = setInterval(async () => {
+          if (document.hidden || !getToken()) return;
+          const prevIds = new Set(merchantOrders.map((o) => String(o.id || o.orderId || "")));
+          await loadMerchantData({ silent: true });
+          const hasNew = merchantOrders.some((o) => !prevIds.has(String(o.id || o.orderId || "")));
+          if (hasNew) toast("New order received");
+        }, 15000);
+      }
+
       function clearSession() {
+        stopOrdersPolling();
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(USER_KEY);
         dashboardSection.classList.add("is-hidden");
@@ -868,6 +881,26 @@
           throw new Error("Unauthorized");
         }
         return res;
+      }
+
+      async function updateOrderStatusRequest(orderId, nextStatus) {
+        const candidates = [
+          { path: `/api/merchant/orders/${encodeURIComponent(orderId)}/status`, method: "PATCH" },
+          { path: `/api/orders/${encodeURIComponent(orderId)}/status`, method: "PATCH" },
+          { path: `/api/orders/${encodeURIComponent(orderId)}/status`, method: "PUT" }
+        ];
+
+        let lastRes = null;
+        for (const c of candidates) {
+          const res = await apiFetch(c.path, {
+            method: c.method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: nextStatus })
+          });
+          lastRes = res;
+          if (res.status !== 404 && res.status !== 405) return res;
+        }
+        return lastRes;
       }
 
       function openPhotoLightbox(src, caption) {
@@ -989,14 +1022,28 @@
       });
 
       function updateStats() {
-        document.getElementById("statTotalProducts").textContent = String(merchantProducts.length);
+        const totalProducts = merchantProducts.length;
         const inStock = merchantProducts.filter((p) => p.inStock !== false && p.in_stock !== false).length;
-        document.getElementById("statInStock").textContent = String(inStock);
-        document.getElementById("statTotalOrders").textContent = String(merchantOrders.length);
+        const totalOrders = merchantOrders.length;
         const earned = merchantOrders
           .filter((o) => normalizeStatus(o.status) === "delivered")
           .reduce((sum, o) => sum + Number(o.subtotal ?? o.total ?? 0), 0);
-        document.getElementById("statEarnedAmount").textContent = `${Math.round(earned).toLocaleString()} ETB`;
+        const earnedText = `${Math.round(earned).toLocaleString()} ETB`;
+
+        const setText = (id, val) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = String(val);
+        };
+
+        setText("hdrProductsCount", totalProducts);
+        setText("hdrInStockCount", inStock);
+        setText("hdrOrdersCount", totalOrders);
+        setText("hdrEarnedAmount", earnedText);
+
+        const prodNav = bottomNav.querySelector('button[data-mnav="productsTab"]');
+        const ordNav = bottomNav.querySelector('button[data-mnav="ordersTab"]');
+        if (prodNav) prodNav.textContent = totalProducts ? `Products (${totalProducts})` : "Products";
+        if (ordNav) ordNav.textContent = totalOrders ? `Orders (${totalOrders})` : "Orders";
       }
 
       const fileInput = document.getElementById("prodImageFile");
@@ -1195,30 +1242,24 @@
             const orderId = sel.getAttribute("data-order-status");
             const nextStatus = sel.value;
             try {
-              let res = await apiFetch(`/api/merchant/orders/${encodeURIComponent(orderId)}/status`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status: nextStatus })
-              });
-              if (res.status === 404) {
-                res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ status: nextStatus })
-                });
+              const res = await updateOrderStatusRequest(orderId, nextStatus);
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                return toast(data.error || data.message || `Status update failed (${res.status})`);
               }
-              if (!res.ok) return toast("Status update failed");
               const target = merchantOrders.find((x) => String(x.id || x.orderId) === String(orderId));
               if (target) target.status = nextStatus;
               updateStats();
               renderOrders();
               toast("Order updated");
-            } catch (_) {}
+            } catch (_) {
+              toast("Network error");
+            }
           });
         });
       }
 
-      async function loadMerchantData() {
+      async function loadMerchantData({ silent = false } = {}) {
         try {
           const [pRes, oRes] = await Promise.allSettled([
             apiFetch("/api/merchant/products"),
@@ -1233,8 +1274,8 @@
             merchantOrders = Array.isArray(oData) ? oData : (oData.orders || oData.items || []);
           }
           updateStats();
-          renderProducts();
-          renderOrders();
+          if (!silent || currentTab === "productsTab") renderProducts();
+          if (!silent || currentTab === "ordersTab") renderOrders();
         } catch (_) {}
       }
 
@@ -1258,6 +1299,7 @@
         document.getElementById("payAccountNumber").value = payout.accountNumber || payout.account_number || merchant.accountNumber || merchant.account_number || "";
         window.dispatchEvent(new CustomEvent("droppay:merchant-auth", { detail: merchant }));
         loadMerchantData();
+        startOrdersPolling();
       }
 
       registerForm.addEventListener("submit", async (e) => {
@@ -1504,6 +1546,12 @@
           toast("Password updated");
         } catch (_) {
           msg.textContent = "Network error.";
+        }
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && getToken()) {
+          loadMerchantData({ silent: true });
         }
       });
 
