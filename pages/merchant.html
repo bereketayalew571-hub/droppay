@@ -2,622 +2,1171 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f5c4d" />
   <title>Merchant Portal — DropPay</title>
   <link rel="stylesheet" href="../css/style.css" />
+  <style>
+    :root {
+      --dp-primary: #0f5c4d;
+      --dp-primary-dark: #0a4439;
+      --dp-accent: #f97316;
+      --dp-bg: #f4f6f8;
+      --dp-card: #ffffff;
+      --dp-text: #0f172a;
+      --dp-muted: #64748b;
+      --dp-border: #e2e8f0;
+      --dp-safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * { box-sizing: border-box; }
+
+    body.dp-merchant-mobile {
+      margin: 0;
+      background: var(--dp-bg);
+      color: var(--dp-text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding-bottom: calc(78px + var(--dp-safe-bottom));
+    }
+
+    .dp-m-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--dp-primary);
+      color: #fff;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+    }
+
+    .dp-m-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 1rem;
+    }
+
+    .dp-m-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: #14b89a;
+      color: #062821;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 0.84rem;
+    }
+
+    .dp-m-actions { display: flex; gap: 8px; align-items: center; }
+
+    .dp-m-pill {
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 0;
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .dp-m-main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 12px;
+    }
+
+    .dp-m-card {
+      background: var(--dp-card);
+      border: 1px solid var(--dp-border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+
+    .dp-m-seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #eef2f6;
+      padding: 4px;
+      border-radius: 12px;
+      margin: 12px 0 14px;
+    }
+
+    .dp-m-seg button {
+      border: 0;
+      background: transparent;
+      padding: 10px;
+      border-radius: 9px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      color: var(--dp-muted);
+      cursor: pointer;
+    }
+
+    .dp-m-seg button.is-active {
+      background: #fff;
+      color: var(--dp-primary-dark);
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+    }
+
+    .dp-m-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 11px;
+    }
+
+    .dp-m-field label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #334155;
+    }
+
+    .dp-m-field input,
+    .dp-m-field select {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #cbd5e1;
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      background: #fff;
+      color: var(--dp-text);
+    }
+
+    .dp-m-pass {
+      display: flex;
+      gap: 6px;
+    }
+
+    .dp-m-pass input { flex: 1; }
+
+    .dp-m-pass button {
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 11px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .dp-m-btn {
+      width: 100%;
+      min-height: 46px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--dp-primary);
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .dp-m-btn-sub {
+      width: 100%;
+      min-height: 42px;
+      border: 1px solid var(--dp-border);
+      border-radius: 12px;
+      background: #f8fafc;
+      color: var(--dp-text);
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+
+    .dp-m-stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .dp-m-stat {
+      background: #fff;
+      border: 1px solid var(--dp-border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .dp-m-stat span { font-size: 0.75rem; color: var(--dp-muted); font-weight: 600; display: block; }
+    .dp-m-stat strong { font-size: 1.15rem; color: var(--dp-primary-dark); }
+
+    .dp-m-gallery {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .dp-m-gallery img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--dp-border);
+    }
+
+    .dp-m-item-card {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 10px;
+      border: 1px solid var(--dp-border);
+      border-radius: 12px;
+      background: #fff;
+      margin-bottom: 8px;
+    }
+
+    .dp-m-item-card img {
+      width: 64px;
+      height: 64px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #f1f5f9;
+      flex: 0 0 auto;
+    }
+
+    .dp-m-item-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .dp-m-item-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .dp-m-chip-btn {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--dp-border);
+      background: #f8fafc;
+      color: var(--dp-text);
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .dp-m-chip-btn.danger {
+      color: #b91c1c;
+      border-color: #fecaca;
+      background: #fef2f2;
+    }
+
+    .dp-m-msg {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #b91c1c;
+      margin: 6px 0 8px;
+      display: block;
+    }
+
+    .dp-m-msg.is-ok { color: #0f766e; }
+
+    .dp-m-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      background: #fff;
+      border-top: 1px solid var(--dp-border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 6px 4px calc(6px + var(--dp-safe-bottom));
+    }
+
+    .dp-m-nav button {
+      border: 0;
+      background: transparent;
+      min-height: 46px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--dp-muted);
+      cursor: pointer;
+    }
+
+    .dp-m-nav button.is-active { color: var(--dp-primary); }
+
+    .dp-m-toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(80px + var(--dp-safe-bottom));
+      transform: translateX(-50%) translateY(16px);
+      background: #0f172a;
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 90;
+    }
+
+    .dp-m-toast.is-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .is-hidden { display: none !important; }
+  </style>
 </head>
-<body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a href="../index.html" class="brand">
-        <span class="brand-logo" aria-hidden="true">DP</span>
-        <span class="brand-name">DropPay</span>
-      </a>
-      <nav class="header-nav">
-        <a href="../index.html" class="nav-link">Storefront</a>
-        <button id="logoutBtn" type="button" class="btn-copy is-hidden">Logout</button>
-      </nav>
+<body class="dp-merchant-mobile">
+  <header class="dp-m-header">
+    <a href="../index.html" class="dp-m-brand">
+      <span class="dp-m-badge" aria-hidden="true">DP</span>
+      <span id="merchantNameTitle">Merchant</span>
+    </a>
+    <div class="dp-m-actions">
+      <a href="collection.html" class="dp-m-pill">Store</a>
+      <button id="logoutBtn" type="button" class="dp-m-pill is-hidden">Logout</button>
     </div>
   </header>
 
-  <main class="container page-main">
-    <!-- Login & Register View -->
-    <section id="loginSection" class="auth-card">
-      <span class="card-badge">Merchant Access</span>
-      <h1 id="authHeading">Merchant Sign In</h1>
-      <p class="muted-label" id="authSubtitle">
-        Sign in to manage your products and view incoming orders.
+  <main class="dp-m-main">
+    <!-- Auth Card (Sign In / Quick Create Account) -->
+    <section id="loginSection" class="dp-m-card">
+      <h1 id="authHeading" style="margin:0; font-size:1.25rem;">Merchant Sign In</h1>
+      <p id="authSubtitle" style="margin:4px 0 0; font-size:0.86rem; color:var(--dp-muted);">
+        Sign in or create a store account in under a minute.
       </p>
 
-      <div class="dash-tabs stack-sm">
-        <button type="button" class="tab-btn auth-tab active" data-auth="signin">Sign In</button>
-        <button type="button" class="tab-btn auth-tab" data-auth="register">Create Account</button>
+      <div class="dp-m-seg">
+        <button type="button" class="auth-tab is-active" data-auth="signin">Sign In</button>
+        <button type="button" class="auth-tab" data-auth="register">Create Account</button>
       </div>
 
-      <!-- Sign In Form -->
-      <form id="loginForm" class="order-form" novalidate>
-        <div class="field">
+      <form id="loginForm" novalidate>
+        <div class="dp-m-field">
           <label for="loginEmail">Email</label>
-          <input type="email" id="loginEmail" placeholder="Enter your registered email" required />
+          <input type="email" id="loginEmail" placeholder="store@example.com" required />
         </div>
-
-        <div class="field">
+        <div class="dp-m-field">
           <label for="loginPassword">Password</label>
-          <div class="password-wrap">
+          <div class="dp-m-pass">
             <input type="password" id="loginPassword" placeholder="Enter password" required />
-            <button type="button" id="togglePasswordBtn" class="btn-eye">Show</button>
+            <button type="button" id="togglePasswordBtn">Show</button>
           </div>
         </div>
-
-        <div class="inline-copy-row">
-          <span id="loginError" class="field-error"></span>
-          <button type="button" id="forgotPasswordBtn" class="link-btn">Forgot password?</button>
-        </div>
-
-        <button type="submit" class="btn-primary">Sign In</button>
+        <span id="loginError" class="dp-m-msg"></span>
+        <button type="submit" class="dp-m-btn">Sign In</button>
+        <button type="button" id="forgotPasswordBtn" class="dp-m-btn-sub">Forgot password?</button>
       </form>
 
-      <!-- Forgot Password / Reset Request Box -->
-      <div id="forgotPasswordBox" class="info-card notice-pending is-hidden">
-        <strong>Request Password Reset</strong>
-        <p class="muted-label">
-          Admin cannot view your current password. Submit your registered email and phone to request a one-time reset.
-        </p>
-        <div class="field">
+      <div id="forgotPasswordBox" class="is-hidden" style="margin-top:10px;">
+        <div class="dp-m-field">
           <label for="forgotEmail">Registered Email</label>
           <input type="email" id="forgotEmail" placeholder="store@example.com" />
         </div>
-        <div class="field">
+        <div class="dp-m-field">
           <label for="forgotPhone">Registered Phone (09 / 07)</label>
           <input type="tel" id="forgotPhone" placeholder="0912345678" />
         </div>
-        <span id="forgotMessage" class="field-error"></span>
-        <div class="action-row">
-          <button type="button" id="forgotSubmitBtn" class="btn-copy btn-approve">Send Reset Request</button>
-          <button type="button" id="forgotCancelBtn" class="btn-copy">Back to Sign In</button>
-        </div>
+        <span id="forgotMessage" class="dp-m-msg"></span>
+        <button type="button" id="forgotSubmitBtn" class="dp-m-btn">Request Reset</button>
+        <button type="button" id="forgotCancelBtn" class="dp-m-btn-sub">Back to Sign In</button>
       </div>
 
-      <!-- Register Form -->
-      <form id="registerForm" class="order-form is-hidden" novalidate>
-        <div class="field">
-          <label for="regStoreName">Store / Business Name</label>
+      <form id="registerForm" class="is-hidden" novalidate>
+        <div class="dp-m-field">
+          <label for="regStoreName">Store Name</label>
           <input type="text" id="regStoreName" placeholder="e.g. Tana Fashion" required />
         </div>
-
-        <div class="field">
+        <div class="dp-m-field">
           <label for="regEmail">Email</label>
           <input type="email" id="regEmail" placeholder="store@example.com" required />
         </div>
-
-        <div class="field">
+        <div class="dp-m-field">
           <label for="regPhone">Phone (09 / 07)</label>
           <input type="tel" id="regPhone" placeholder="0912345678" required />
         </div>
-
-        <div class="field">
+        <div class="dp-m-field">
           <label for="regPassword">Password (min 6 chars)</label>
-          <div class="password-wrap">
+          <div class="dp-m-pass">
             <input type="password" id="regPassword" placeholder="Create password" required />
-            <button type="button" id="toggleRegPasswordBtn" class="btn-eye">Show</button>
+            <button type="button" id="toggleRegPasswordBtn">Show</button>
           </div>
         </div>
-
-        <!-- Payout Account Fields -->
-        <div class="divider-subtle">
-          <p class="muted-label stack-xs">
-            <strong>Payout Account</strong> (Where Admin sends your money after delivery)
-          </p>
-
-          <div class="field">
-            <label for="regPayoutMethod">Payout Method</label>
-            <select id="regPayoutMethod">
-              <option value="Bank Transfer">Bank Transfer</option>
-              <option value="Telebirr">Telebirr</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label for="regBankName">Bank Name / Provider</label>
-            <input type="text" id="regBankName" placeholder="e.g. CBE, Awash, Telebirr" required />
-          </div>
-
-          <div class="field">
-            <label for="regAccountName">Account Holder Name</label>
-            <input type="text" id="regAccountName" placeholder="Full name on account" required />
-          </div>
-
-          <div class="field">
-            <label for="regAccountNumber">Account / Telebirr Number</label>
-            <input type="text" id="regAccountNumber" placeholder="e.g. 1000... or 09..." required />
-          </div>
+        <div class="dp-m-field">
+          <label for="regPayoutMethod">Payout Method</label>
+          <select id="regPayoutMethod">
+            <option value="Telebirr">Telebirr</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+          </select>
         </div>
-
-        <span id="registerMessage" class="field-error"></span>
-        <button type="submit" class="btn-primary">Submit for Admin Approval</button>
+        <div class="dp-m-field">
+          <label for="regBankName">Bank / Provider</label>
+          <input type="text" id="regBankName" placeholder="Telebirr, CBE, Awash" required />
+        </div>
+        <div class="dp-m-field">
+          <label for="regAccountName">Account Holder</label>
+          <input type="text" id="regAccountName" placeholder="Full name" required />
+        </div>
+        <div class="dp-m-field">
+          <label for="regAccountNumber">Account / Phone Number</label>
+          <input type="text" id="regAccountNumber" placeholder="09... or 1000..." required />
+        </div>
+        <span id="registerMessage" class="dp-m-msg"></span>
+        <button type="submit" class="dp-m-btn">Create Account</button>
       </form>
     </section>
 
-    <!-- Dashboard View -->
+    <!-- Dashboard -->
     <section id="dashboardSection" class="is-hidden">
-      <div class="dash-header">
-        <div>
-          <span class="card-badge">Merchant Dashboard</span>
-          <h1 id="merchantNameTitle">Merchant</h1>
-        </div>
-        <div class="dash-tabs">
-          <button type="button" class="tab-btn active" data-tab="productsTab">My Products</button>
-          <button type="button" class="tab-btn" data-tab="ordersTab">Incoming Orders</button>
-          <button type="button" class="tab-btn" data-tab="payoutTab">Account &amp; Payout</button>
-        </div>
+      <div class="dp-m-stats">
+        <div class="dp-m-stat"><span>Products</span><strong id="statTotalProducts">0</strong></div>
+        <div class="dp-m-stat"><span>In Stock</span><strong id="statInStock">0</strong></div>
+        <div class="dp-m-stat"><span>Orders</span><strong id="statTotalOrders">0</strong></div>
+        <div class="dp-m-stat"><span>Earned</span><strong id="statEarnedAmount">0 ETB</strong></div>
       </div>
 
-      <!-- Summary Cards -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <span class="muted-label">Total Products</span>
-          <strong id="statTotalProducts">0</strong>
-        </div>
-        <div class="stat-card">
-          <span class="muted-label">In Stock</span>
-          <strong id="statInStock">0</strong>
-        </div>
-        <div class="stat-card">
-          <span class="muted-label">Incoming Orders</span>
-          <strong id="statTotalOrders">0</strong>
-        </div>
-        <div class="stat-card">
-          <span class="muted-label">Earned (Delivered)</span>
-          <strong id="statEarnedAmount">0 ETB</strong>
-        </div>
+      <!-- Tab 1: Post Product -->
+      <div id="postTab" class="dp-m-card">
+        <h2 id="formHeading" style="margin:0 0 10px; font-size:1.05rem;">Post Product</h2>
+        <form id="productForm">
+          <input type="hidden" id="editProductId" />
+          <div class="dp-m-field">
+            <label for="prodName">Product Name</label>
+            <input type="text" id="prodName" placeholder="e.g. Slim Fit Chinos" required />
+          </div>
+          <div class="dp-m-field">
+            <label for="prodPrice">Price (ETB)</label>
+            <input type="number" id="prodPrice" min="1" placeholder="e.g. 2200" required />
+          </div>
+          <div class="dp-m-field">
+            <label for="prodCategory">Category</label>
+            <select id="prodCategory" required>
+              <option value="men">Men</option>
+              <option value="women">Women</option>
+              <option value="shoes">Shoes</option>
+            </select>
+          </div>
+          <div class="dp-m-field">
+            <label for="prodBrand">Brand</label>
+            <input type="text" id="prodBrand" placeholder="e.g. Nike, Zara" required />
+          </div>
+          <div class="dp-m-field">
+            <label for="prodSizes">Sizes (comma separated)</label>
+            <input type="text" id="prodSizes" placeholder="S, M, L, XL or 40, 41, 42" required />
+          </div>
+          <div class="dp-m-field">
+            <label for="prodColors">Colors (optional)</label>
+            <input type="text" id="prodColors" placeholder="Black, White, Navy" />
+          </div>
+          <div class="dp-m-field">
+            <label for="prodStock">Stock</label>
+            <select id="prodStock">
+              <option value="true">In Stock</option>
+              <option value="false">Out of Stock</option>
+            </select>
+          </div>
+          <div class="dp-m-field">
+            <label for="prodImageFile">Photos (up to 6)</label>
+            <input type="file" id="prodImageFile" accept="image/*" multiple />
+            <input type="hidden" id="prodImageData" />
+            <input type="hidden" id="prodImagesData" />
+            <div id="prodGalleryPreview" class="dp-m-gallery"></div>
+            <button type="button" id="clearProdImagesBtn" class="dp-m-btn-sub is-hidden">Clear Photos</button>
+          </div>
+          <button type="submit" id="saveProductBtn" class="dp-m-btn">Publish Product</button>
+          <button type="button" id="cancelEditBtn" class="dp-m-btn-sub is-hidden">Cancel Edit</button>
+        </form>
       </div>
 
-      <!-- Products Tab -->
-      <div id="productsTab" class="tab-panel">
-        <div class="order-box section-gap">
-          <h2 id="formHeading">Add New Product</h2>
-          <p class="muted-label stack-sm">
-            Delivery fee is set separately by Admin. Enter only the product price.
-          </p>
-
-          <form id="productForm" class="merchant-form-grid">
-            <input type="hidden" id="editProductId" />
-
-            <div class="field">
-              <label for="prodCategory">Collection</label>
-              <select id="prodCategory" required>
-                <option value="men">Men Collection</option>
-                <option value="women">Women Collection</option>
-                <option value="shoes">Shoes</option>
-              </select>
-            </div>
-
-            <div class="field">
-              <label for="prodName">Product Name</label>
-              <input type="text" id="prodName" placeholder="e.g. Slim Fit Chinos" required />
-            </div>
-
-            <div class="field">
-              <label for="prodBrand">Brand</label>
-              <input type="text" id="prodBrand" placeholder="e.g. Zara, Nike" required />
-            </div>
-
-            <div class="field">
-              <label for="prodPrice">Price (ETB)</label>
-              <input type="number" id="prodPrice" min="1" placeholder="e.g. 2200" required />
-            </div>
-
-            <div class="field">
-              <label for="prodSizes">Sizes (comma separated)</label>
-              <input type="text" id="prodSizes" placeholder="e.g. S, M, L, XL" required />
-            </div>
-
-            <div class="field">
-              <label for="prodStock">Stock Status</label>
-              <select id="prodStock">
-                <option value="true">In Stock</option>
-                <option value="false">Out of Stock</option>
-              </select>
-            </div>
-
-            <div class="field field-full">
-              <label for="prodColors">Colors (Optional, comma separated)</label>
-              <input
-                type="text"
-                id="prodColors"
-                placeholder="e.g. Black, Olive, Navy (leave blank if single color)"
-              />
-            </div>
-
-            <div class="field field-full">
-              <label for="prodImageFile">Product Photos (1 required, up to 6 optional)</label>
-              <input type="file" id="prodImageFile" accept="image/*" multiple />
-              <input type="hidden" id="prodImageData" />
-              <input type="hidden" id="prodImagesData" />
-              <p class="muted-label stack-xs" id="prodImageInfo">
-                Tip: Upload 1 photo to save quickly, or select up to 6 angles/color photos.
-              </p>
-
-              <div
-                id="prodGalleryPreview"
-                class="preview-gallery is-hidden"
-                style="display:none; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:10px; margin-top:10px;"
-              ></div>
-
-              <div id="prodImagePreviewWrap" class="preview-row is-hidden">
-                <img id="prodImagePreview" src="" alt="Preview" class="table-thumb" />
-                <button type="button" id="clearProdImagesBtn" class="btn-copy">Clear Photos</button>
-              </div>
-            </div>
-
-            <div class="field-full action-row">
-              <button type="submit" id="saveProductBtn" class="btn-primary btn-inline">
-                Save Product
-              </button>
-              <button type="button" id="cancelEditBtn" class="btn-copy btn-inline-lg is-hidden">
-                Cancel Edit
-              </button>
-            </div>
-          </form>
+      <!-- Tab 2: My Products -->
+      <div id="productsTab" class="dp-m-card is-hidden">
+        <div class="dp-m-field">
+          <input type="search" id="merchantProductSearch" placeholder="Search my products..." />
         </div>
-
-        <div class="order-box">
-          <div class="toolbar-row">
-            <h2 class="no-margin">My Uploaded Products</h2>
-            <input
-              type="search"
-              id="merchantProductSearch"
-              class="search-compact"
-              placeholder="Search name, brand, or size..."
-            />
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Collection</th>
-                  <th>Price</th>
-                  <th>Sizes</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="merchantProductsBody"></tbody>
-            </table>
-          </div>
-        </div>
+        <div id="merchantProductsBody"></div>
       </div>
 
-      <!-- Orders Tab -->
-      <div id="ordersTab" class="tab-panel is-hidden">
-        <div class="order-box">
-          <div class="toolbar-row">
-            <h2 class="no-margin">Orders for My Products</h2>
-            <label class="filter-label">
-              <span class="muted-label">View:</span>
-              <select id="merchantOrderFilter">
-                <option value="active">Active</option>
-                <option value="history">History (Delivered / Cancelled)</option>
-                <option value="all">All</option>
-              </select>
-            </label>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Order ID</th>
-                  <th>Photo, Item &amp; Size</th>
-                  <th>Customer</th>
-                  <th>Total (incl. Delivery)</th>
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="merchantOrdersBody"></tbody>
-            </table>
-          </div>
+      <!-- Tab 3: Orders -->
+      <div id="ordersTab" class="dp-m-card is-hidden">
+        <div class="dp-m-field">
+          <select id="merchantOrderFilter">
+            <option value="active">Active Orders</option>
+            <option value="history">Delivered / Cancelled</option>
+            <option value="all">All Orders</option>
+          </select>
         </div>
+        <div id="merchantOrdersBody"></div>
       </div>
 
-      <!-- Account & Payout Tab -->
-      <div id="payoutTab" class="tab-panel is-hidden">
-        <div class="order-box">
-          <h2>Store Profile &amp; Payout Account</h2>
-          <p class="muted-label stack-sm">
-            <strong>Store Name</strong> updates immediately. Changes to <strong>Email</strong>, <strong>Phone</strong>, or <strong>Payout Account</strong> require <strong>Admin Approval</strong> before taking effect.
-          </p>
-
-          <div id="pendingEditBanner" class="info-card notice-pending stack-sm is-hidden"></div>
-
-          <form id="payoutForm" class="merchant-form-grid">
-            <div class="field field-full">
-              <label for="profileStoreName">Store / Business Name (Updates immediately)</label>
-              <input type="text" id="profileStoreName" placeholder="e.g. Tana Fashion" required />
-            </div>
-
-            <div class="field">
-              <label for="profileEmail">Email (Needs Admin Approval)</label>
-              <input type="email" id="profileEmail" placeholder="store@example.com" required />
-            </div>
-
-            <div class="field">
-              <label for="profilePhone">Phone (09 / 07 — Needs Admin Approval)</label>
-              <input type="tel" id="profilePhone" placeholder="0912345678" required />
-            </div>
-
-            <div class="field field-full divider-subtle">
-              <p class="muted-label no-margin">
-                <strong>Payout Account</strong> (Needs Admin Approval when changed)
-              </p>
-            </div>
-
-            <div class="field">
-              <label for="payMethod">Payout Method</label>
-              <select id="payMethod">
-                <option value="Bank Transfer">Bank Transfer</option>
-                <option value="Telebirr">Telebirr</option>
-              </select>
-            </div>
-
-            <div class="field">
-              <label for="payBankName">Bank Name / Provider</label>
-              <input type="text" id="payBankName" placeholder="e.g. CBE, Awash, Telebirr" required />
-            </div>
-
-            <div class="field">
-              <label for="payAccountName">Account Holder Name</label>
-              <input type="text" id="payAccountName" placeholder="Full name on account" required />
-            </div>
-
-            <div class="field">
-              <label for="payAccountNumber">Account / Telebirr Number</label>
-              <input type="text" id="payAccountNumber" placeholder="e.g. 1000... or 09..." required />
-            </div>
-
-            <div class="field-full">
-              <span id="payoutStatusMsg" class="field-error"></span>
-            </div>
-
-            <div class="field-full">
-              <button type="submit" class="btn-primary btn-inline">
-                Save Changes
-              </button>
-            </div>
-          </form>
-        </div>
-
-        <div class="order-box section-gap" style="margin-top:20px;">
-          <h2>Security &amp; Password</h2>
-          <p class="muted-label stack-sm">
-            Change your merchant password anytime, or replace your one-time temporary password.
-          </p>
-
-          <div id="mustChangePasswordBanner" class="info-card notice-pending stack-sm is-hidden">
-            <strong>Temporary password active:</strong> Please set a new password before continuing.
+      <!-- Tab 4: Payout & Security -->
+      <div id="payoutTab" class="dp-m-card is-hidden">
+        <h2 style="margin:0 0 10px; font-size:1.05rem;">Store &amp; Payout</h2>
+        <form id="payoutForm">
+          <div class="dp-m-field">
+            <label for="profileStoreName">Store Name</label>
+            <input type="text" id="profileStoreName" required />
           </div>
-
-          <form id="changePasswordForm" class="merchant-form-grid" novalidate>
-            <div class="field">
-              <label for="currentPasswordInput">Current / Temp Password</label>
-              <input type="password" id="currentPasswordInput" placeholder="Enter current password" required />
-            </div>
-
-            <div class="field">
-              <label for="newPasswordInput">New Password (min 6 chars)</label>
-              <input type="password" id="newPasswordInput" placeholder="At least 6 characters" required />
-            </div>
-
-            <div class="field">
-              <label for="confirmPasswordInput">Confirm New Password</label>
-              <input type="password" id="confirmPasswordInput" placeholder="Repeat new password" required />
-            </div>
-
-            <div class="field-full">
-              <span id="passwordChangeMsg" class="field-error"></span>
-            </div>
-
-            <div class="field-full">
-              <button type="submit" class="btn-primary btn-inline">Update Password</button>
-            </div>
-          </form>
-        </div>
-      </div>
-
-      <!-- Compact Merchant Rules Card -->
-      <div class="info-card" id="merchantRulesCard" style="margin-top:14px; padding:12px 14px; border-radius:10px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-          <div>
-            <strong style="font-size:0.95rem;">Merchant Rules</strong>
-            <p class="muted-label" style="margin:4px 0 0; font-size:0.85rem;">
-              Wrong items or bulk mistakes cover return/swap costs. Admin reviews disputes with proof.
-            </p>
+          <div class="dp-m-field">
+            <label for="profileEmail">Email</label>
+            <input type="email" id="profileEmail" required />
           </div>
-          <button type="button" id="openMerchantRulesBtn" class="btn-copy">Rules</button>
-        </div>
+          <div class="dp-m-field">
+            <label for="profilePhone">Phone</label>
+            <input type="tel" id="profilePhone" required />
+          </div>
+          <div class="dp-m-field">
+            <label for="payMethod">Payout Method</label>
+            <select id="payMethod">
+              <option value="Telebirr">Telebirr</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+            </select>
+          </div>
+          <div class="dp-m-field">
+            <label for="payBankName">Bank / Provider</label>
+            <input type="text" id="payBankName" required />
+          </div>
+          <div class="dp-m-field">
+            <label for="payAccountName">Account Holder</label>
+            <input type="text" id="payAccountName" required />
+          </div>
+          <div class="dp-m-field">
+            <label for="payAccountNumber">Account Number</label>
+            <input type="text" id="payAccountNumber" required />
+          </div>
+          <span id="payoutStatusMsg" class="dp-m-msg"></span>
+          <button type="submit" class="dp-m-btn">Save Payout</button>
+        </form>
+
+        <form id="changePasswordForm" style="margin-top:16px;" novalidate>
+          <h3 style="margin:0 0 8px; font-size:0.98rem;">Change Password</h3>
+          <div class="dp-m-field">
+            <input type="password" id="currentPasswordInput" placeholder="Current password" required />
+          </div>
+          <div class="dp-m-field">
+            <input type="password" id="newPasswordInput" placeholder="New password (min 6)" required />
+          </div>
+          <div class="dp-m-field">
+            <input type="password" id="confirmPasswordInput" placeholder="Confirm new password" required />
+          </div>
+          <span id="passwordChangeMsg" class="dp-m-msg"></span>
+          <button type="submit" class="dp-m-btn-sub">Update Password</button>
+        </form>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="container">
-      <p>DropPay — Simple, trusted Cash on Delivery marketplace.</p>
-    </div>
-  </footer>
+  <nav id="merchantBottomNav" class="dp-m-nav is-hidden" aria-label="Merchant navigation">
+    <button type="button" class="is-active" data-mnav="postTab">Post</button>
+    <button type="button" data-mnav="productsTab">Products</button>
+    <button type="button" data-mnav="ordersTab">Orders</button>
+    <button type="button" data-mnav="payoutTab">Payout</button>
+  </nav>
 
-  <!-- Modal -->
-  <div id="merchantRulesModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;">
-    <div class="order-box" style="max-width:460px; width:100%; margin:0; position:relative;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-        <h2 style="margin:0; font-size:1.15rem;">Merchant Rules</h2>
-        <button type="button" id="closeMerchantRulesBtn" class="btn-copy">Close</button>
-      </div>
-      <ul style="margin:12px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.92rem;">
-        <li><strong>Wrong item or bulk error:</strong> If you send the wrong color, size, or bulk/batch order, return and reship costs are on the merchant.</li>
-        <li><strong>Pre-dispatch check:</strong> Match photos, color swatches, and quantities to the order ID before rider pickup.</li>
-        <li><strong>No self-penalties:</strong> Do not deduct or charge riders/buyers directly; disputes stay in Admin review.</li>
-        <li><strong>Proof &amp; settlement:</strong> Final payout/swap calls use <code>orderId</code>, <code>statusHistory</code>, and uploaded photos.</li>
-      </ul>
-    </div>
-  </div>
+  <div id="dpToast" class="dp-m-toast" role="status" aria-live="polite"></div>
 
   <script src="../js/data.js"></script>
-  <script src="../js/merchant.js"></script>
   <script src="../js/merchant-rules.js"></script>
   <script src="../js/api-auth.js"></script>
   <script>
     (function () {
       const TOKEN_KEY = "droppay_merchant_token";
       const USER_KEY = "droppay_merchant_user";
+      const API_BASE =
+        window.DROPPAY_API_BASE ||
+        (location.hostname === "127.0.0.1" || location.hostname === "localhost"
+          ? ""
+          : "https://droppay-r178.onrender.com");
+
+      const toastEl = document.getElementById("dpToast");
+      const loginSection = document.getElementById("loginSection");
+      const dashboardSection = document.getElementById("dashboardSection");
+      const bottomNav = document.getElementById("merchantBottomNav");
+      const logoutBtn = document.getElementById("logoutBtn");
+      const merchantNameTitle = document.getElementById("merchantNameTitle");
 
       const loginForm = document.getElementById("loginForm");
       const registerForm = document.getElementById("registerForm");
-      const loginError = document.getElementById("loginError");
-      const registerMessage = document.getElementById("registerMessage");
-      const logoutBtn = document.getElementById("logoutBtn");
-      const loginSection = document.getElementById("loginSection");
-      const dashboardSection = document.getElementById("dashboardSection");
-      const merchantNameTitle = document.getElementById("merchantNameTitle");
+      const forgotBox = document.getElementById("forgotPasswordBox");
 
-      const toggleLoginPass = document.getElementById("togglePasswordBtn");
-      const toggleRegPass = document.getElementById("toggleRegPasswordBtn");
-      if (toggleLoginPass) {
-        toggleLoginPass.addEventListener("click", () => {
-          const inp = document.getElementById("loginPassword");
+      let merchantProducts = [];
+      let merchantOrders = [];
+
+      function toast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("is-show");
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => toastEl.classList.remove("is-show"), 2200);
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function parseList(val) {
+        if (Array.isArray(val)) return val.map((x) => String(x).trim()).filter(Boolean);
+        if (typeof val === "string") {
+          try {
+            const parsed = JSON.parse(val);
+            if (Array.isArray(parsed)) return parsed.map((x) => String(x).trim()).filter(Boolean);
+          } catch (_) {}
+          return val.split(",").map((x) => x.trim()).filter(Boolean);
+        }
+        return [];
+      }
+
+      function getToken() {
+        return localStorage.getItem(TOKEN_KEY) || "";
+      }
+
+      function clearSession() {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+        dashboardSection.classList.add("is-hidden");
+        bottomNav.classList.add("is-hidden");
+        loginSection.classList.remove("is-hidden");
+        logoutBtn.classList.add("is-hidden");
+        if (merchantNameTitle) merchantNameTitle.textContent = "Merchant";
+      }
+
+      async function apiFetch(path, options = {}) {
+        const token = getToken();
+        const headers = {
+          ...(options.headers || {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        };
+        const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+        if (res.status === 401 || res.status === 403) {
+          clearSession();
+          toast("Session expired. Sign in again.");
+          throw new Error("Unauthorized");
+        }
+        return res;
+      }
+
+      function bindToggle(btnId, inputId) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        btn.addEventListener("click", () => {
+          const inp = document.getElementById(inputId);
           if (!inp) return;
-          const isPass = inp.type === "password";
-          inp.type = isPass ? "text" : "password";
-          toggleLoginPass.textContent = isPass ? "Hide" : "Show";
+          const show = inp.type === "password";
+          inp.type = show ? "text" : "password";
+          btn.textContent = show ? "Hide" : "Show";
         });
       }
-      if (toggleRegPass) {
-        toggleRegPass.addEventListener("click", () => {
-          const inp = document.getElementById("regPassword");
-          if (!inp) return;
-          const isPass = inp.type === "password";
-          inp.type = isPass ? "text" : "password";
-          toggleRegPass.textContent = isPass ? "Hide" : "Show";
-        });
-      }
+      bindToggle("togglePasswordBtn", "loginPassword");
+      bindToggle("toggleRegPasswordBtn", "regPassword");
 
       document.querySelectorAll(".auth-tab").forEach((btn) => {
         btn.addEventListener("click", () => {
           const mode = btn.getAttribute("data-auth");
-          document.querySelectorAll(".auth-tab").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          if (mode === "register") {
-            loginForm.classList.add("is-hidden");
-            registerForm.classList.remove("is-hidden");
-            document.getElementById("authHeading").textContent = "Create Merchant Account";
-            document.getElementById("authSubtitle").textContent =
-              "Register your store and payout account. Admin approval is required before accessing the dashboard.";
-          } else {
-            registerForm.classList.add("is-hidden");
-            loginForm.classList.remove("is-hidden");
-            document.getElementById("authHeading").textContent = "Merchant Sign In";
-            document.getElementById("authSubtitle").textContent =
-              "Sign in to manage your products and view incoming orders.";
-          }
+          document.querySelectorAll(".auth-tab").forEach((b) => b.classList.toggle("is-active", b === btn));
+          forgotBox.classList.add("is-hidden");
+          registerForm.classList.toggle("is-hidden", mode !== "register");
+          loginForm.classList.toggle("is-hidden", mode === "register");
+          document.getElementById("authHeading").textContent =
+            mode === "register" ? "Create Store Account" : "Merchant Sign In";
         });
       });
 
+      document.getElementById("forgotPasswordBtn").addEventListener("click", () => {
+        loginForm.classList.add("is-hidden");
+        forgotBox.classList.remove("is-hidden");
+      });
+      document.getElementById("forgotCancelBtn").addEventListener("click", () => {
+        forgotBox.classList.add("is-hidden");
+        loginForm.classList.remove("is-hidden");
+      });
+
+      document.getElementById("forgotSubmitBtn").addEventListener("click", async () => {
+        const email = document.getElementById("forgotEmail").value.trim();
+        const phone = document.getElementById("forgotPhone").value.trim();
+        const msg = document.getElementById("forgotMessage");
+        if (!email || !phone) {
+          msg.className = "dp-m-msg";
+          msg.textContent = "Enter email and phone.";
+          return;
+        }
+        try {
+          const res = await fetch(`${API_BASE}/api/merchants/forgot-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, phone })
+          });
+          const data = await res.json().catch(() => ({}));
+          msg.className = res.ok ? "dp-m-msg is-ok" : "dp-m-msg";
+          msg.textContent = res.ok ? "Reset request sent." : (data.error || "Request failed.");
+        } catch (_) {
+          msg.className = "dp-m-msg";
+          msg.textContent = "Network error.";
+        }
+      });
+
+      function switchTab(tabId) {
+        ["postTab", "productsTab", "ordersTab", "payoutTab"].forEach((id) => {
+          document.getElementById(id).classList.toggle("is-hidden", id !== tabId);
+        });
+        bottomNav.querySelectorAll("button[data-mnav]").forEach((b) => {
+          b.classList.toggle("is-active", b.getAttribute("data-mnav") === tabId);
+        });
+      }
+
+      bottomNav.querySelectorAll("button[data-mnav]").forEach((b) => {
+        b.addEventListener("click", () => switchTab(b.getAttribute("data-mnav")));
+      });
+
+      function updateStats() {
+        document.getElementById("statTotalProducts").textContent = String(merchantProducts.length);
+        const inStock = merchantProducts.filter((p) => p.inStock !== false && p.in_stock !== false).length;
+        document.getElementById("statInStock").textContent = String(inStock);
+        document.getElementById("statTotalOrders").textContent = String(merchantOrders.length);
+        const earned = merchantOrders
+          .filter((o) => String(o.status || "").toLowerCase() === "delivered")
+          .reduce((sum, o) => sum + Number(o.subtotal ?? o.total ?? 0), 0);
+        document.getElementById("statEarnedAmount").textContent = `${Math.round(earned).toLocaleString()} ETB`;
+      }
+
+      function renderProducts() {
+        const body = document.getElementById("merchantProductsBody");
+        const q = (document.getElementById("merchantProductSearch").value || "").trim().toLowerCase();
+        const list = merchantProducts.filter((p) => {
+          if (!q) return true;
+          const sizes = parseList(p.sizes).join(" ").toLowerCase();
+          return (
+            String(p.name || p.title || "").toLowerCase().includes(q) ||
+            String(p.brand || "").toLowerCase().includes(q) ||
+            sizes.includes(q)
+          );
+        });
+
+        if (!list.length) {
+          body.innerHTML = `<p style="color:var(--dp-muted); text-align:center; margin:12px 0;">No products yet.</p>`;
+          return;
+        }
+
+        body.innerHTML = list.map((p) => {
+          const imgs = parseList(p.images);
+          const thumb = p.image || imgs[0] || "";
+          const sizes = parseList(p.sizes).join(", ");
+          const colors = parseList(p.colors).join(", ");
+          const stockOk = p.inStock !== false && p.in_stock !== false;
+          return `
+            <div class="dp-m-item-card">
+              <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name || p.title || "")}" />
+              <div class="dp-m-item-meta">
+                <div style="font-weight:800; font-size:0.9rem;">${escapeHtml(p.name || p.title || "Product")}</div>
+                <div style="font-size:0.82rem; color:var(--dp-primary-dark); font-weight:700;">ETB ${Number(p.price || 0).toLocaleString()} • ${stockOk ? "In Stock" : "Out"}</div>
+                <div style="font-size:0.75rem; color:var(--dp-muted);">Sizes: ${escapeHtml(sizes || "—")}${colors ? ` • Colors: ${escapeHtml(colors)}` : ""}</div>
+              </div>
+              <div class="dp-m-item-actions">
+                <button type="button" class="dp-m-chip-btn" data-edit-id="${escapeHtml(p.id)}">Edit</button>
+                <button type="button" class="dp-m-chip-btn danger" data-del-id="${escapeHtml(p.id)}">Delete</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        body.querySelectorAll("[data-edit-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const p = merchantProducts.find((x) => String(x.id) === String(btn.getAttribute("data-edit-id")));
+            if (!p) return;
+            document.getElementById("editProductId").value = p.id;
+            document.getElementById("prodName").value = p.name || p.title || "";
+            document.getElementById("prodPrice").value = p.price || "";
+            document.getElementById("prodCategory").value = p.category || "men";
+            document.getElementById("prodBrand").value = p.brand || "";
+            document.getElementById("prodSizes").value = parseList(p.sizes).join(", ");
+            document.getElementById("prodColors").value = parseList(p.colors).join(", ");
+            document.getElementById("prodStock").value = (p.inStock !== false && p.in_stock !== false) ? "true" : "false";
+            const imgs = parseList(p.images);
+            const main = p.image || imgs[0] || "";
+            document.getElementById("prodImageData").value = main;
+            document.getElementById("prodImagesData").value = JSON.stringify(imgs.length ? imgs : (main ? [main] : []));
+            galleryEl.innerHTML = (imgs.length ? imgs : (main ? [main] : [])).map((u) => `<img src="${escapeHtml(u)}" alt="" />`).join("");
+            if (galleryEl.innerHTML) clearImgBtn.classList.remove("is-hidden");
+            document.getElementById("formHeading").textContent = "Edit Product";
+            document.getElementById("saveProductBtn").textContent = "Save Changes";
+            document.getElementById("cancelEditBtn").classList.remove("is-hidden");
+            switchTab("postTab");
+          });
+        });
+
+        body.querySelectorAll("[data-del-id]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-del-id");
+            try {
+              const res = await apiFetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+              if (!res.ok) return toast("Could not delete");
+              merchantProducts = merchantProducts.filter((x) => String(x.id) !== String(id));
+              renderProducts();
+              updateStats();
+              toast("Deleted");
+            } catch (_) {}
+          });
+        });
+      }
+
+      function renderOrders() {
+        const body = document.getElementById("merchantOrdersBody");
+        const mode = document.getElementById("merchantOrderFilter").value;
+        const list = merchantOrders.filter((o) => {
+          const st = String(o.status || "pending").toLowerCase();
+          const done = st === "delivered" || st === "cancelled";
+          if (mode === "active") return !done;
+          if (mode === "history") return done;
+          return true;
+        });
+
+        if (!list.length) {
+          body.innerHTML = `<p style="color:var(--dp-muted); text-align:center; margin:12px 0;">No orders in this view.</p>`;
+          return;
+        }
+
+        body.innerHTML = list.map((o) => {
+          const items = Array.isArray(o.items) ? o.items : [];
+          const first = items[0] || {};
+          const variantText = items.length
+            ? items.map((it) => `${escapeHtml(it.name || o.productName || "Item")} (${[it.size, it.color].filter(Boolean).join(" / ") || "Standard"}) ×${it.qty || it.quantity || 1}`).join(", ")
+            : `${escapeHtml(o.productName || "Item")} (${[first.size || o.size, first.color || o.color].filter(Boolean).join(" / ") || "Standard"})`;
+          const status = String(o.status || "pending");
+          return `
+            <div class="dp-m-item-card">
+              <div class="dp-m-item-meta">
+                <div style="font-weight:800; font-size:0.88rem;">#${escapeHtml(o.id || o.orderId || "")} • ${escapeHtml(status)}</div>
+                <div style="font-size:0.82rem; color:#334155;">${variantText}</div>
+                <div style="font-size:0.78rem; color:var(--dp-muted);">${escapeHtml(o.customerName || "")} (${escapeHtml(o.customerPhone || o.phone || "")}) • ${escapeHtml(o.address || o.deliveryAddress || "")}</div>
+                <div style="font-size:0.82rem; font-weight:700; color:var(--dp-primary-dark);">Total: ETB ${Number(o.total || 0).toLocaleString()}</div>
+              </div>
+              <div class="dp-m-item-actions">
+                <select class="dp-m-chip-btn" data-order-status="${escapeHtml(o.id || o.orderId || "")}">
+                  ${["pending", "confirmed", "preparing", "picked_up", "on_the_way", "delivered", "cancelled"].map((s) =>
+                    `<option value="${s}" ${status.toLowerCase() === s ? "selected" : ""}>${s}</option>`
+                  ).join("")}
+                </select>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        body.querySelectorAll("[data-order-status]").forEach((sel) => {
+          sel.addEventListener("change", async () => {
+            const orderId = sel.getAttribute("data-order-status");
+            const nextStatus = sel.value;
+            try {
+              const res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: nextStatus })
+              });
+              if (!res.ok) return toast("Status update failed");
+              const target = merchantOrders.find((x) => String(x.id || x.orderId) === String(orderId));
+              if (target) target.status = nextStatus;
+              updateStats();
+              renderOrders();
+              toast("Order updated");
+            } catch (_) {}
+          });
+        });
+      }
+
+      async function loadMerchantData() {
+        try {
+          const [pRes, oRes] = await Promise.allSettled([
+            apiFetch("/api/merchant/products"),
+            apiFetch("/api/merchant/orders")
+          ]);
+          if (pRes.status === "fulfilled" && pRes.value.ok) {
+            const pData = await pRes.value.json().catch(() => ({}));
+            merchantProducts = Array.isArray(pData) ? pData : (pData.products || pData.items || []);
+          }
+          if (oRes.status === "fulfilled" && oRes.value.ok) {
+            const oData = await oRes.value.json().catch(() => ({}));
+            merchantOrders = Array.isArray(oData) ? oData : (oData.orders || oData.items || []);
+          }
+          updateStats();
+          renderProducts();
+          renderOrders();
+        } catch (_) {}
+      }
+
       function showDashboard(merchant) {
         if (!merchant) return;
-        if (loginSection) loginSection.classList.add("is-hidden");
-        if (dashboardSection) dashboardSection.classList.remove("is-hidden");
-        if (logoutBtn) logoutBtn.classList.remove("is-hidden");
-        if (merchantNameTitle) merchantNameTitle.textContent = merchant.store_name || "Merchant";
+        loginSection.classList.add("is-hidden");
+        dashboardSection.classList.remove("is-hidden");
+        bottomNav.classList.remove("is-hidden");
+        logoutBtn.classList.remove("is-hidden");
+        const storeName = merchant.store_name || merchant.storeName || "Merchant";
+        if (merchantNameTitle) merchantNameTitle.textContent = storeName;
+        document.getElementById("profileStoreName").value = storeName;
+        document.getElementById("profileEmail").value = merchant.email || "";
+        document.getElementById("profilePhone").value = merchant.phone || "";
+        if (merchant.payoutMethod || merchant.payout_method) {
+          document.getElementById("payMethod").value = merchant.payoutMethod || merchant.payout_method;
+        }
+        document.getElementById("payBankName").value = merchant.bankName || merchant.bank_name || "";
+        document.getElementById("payAccountName").value = merchant.accountHolder || merchant.account_holder || "";
+        document.getElementById("payAccountNumber").value = merchant.accountNumber || merchant.account_number || "";
+        window.dispatchEvent(new CustomEvent("droppay:merchant-auth", { detail: merchant }));
+        loadMerchantData();
       }
 
-      if (registerForm) {
-        registerForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          registerMessage.textContent = "";
+      registerForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById("registerMessage");
+        msg.className = "dp-m-msg";
+        msg.textContent = "";
 
-          const payload = {
-            storeName: document.getElementById("regStoreName").value.trim(),
-            email: document.getElementById("regEmail").value.trim(),
-            phone: document.getElementById("regPhone").value.trim(),
-            password: document.getElementById("regPassword").value,
-            payoutMethod: document.getElementById("regPayoutMethod").value,
-            bankName: document.getElementById("regBankName").value.trim(),
-            accountHolder: document.getElementById("regAccountName").value.trim(),
-            accountNumber: document.getElementById("regAccountNumber").value.trim()
+        const payload = {
+          storeName: document.getElementById("regStoreName").value.trim(),
+          email: document.getElementById("regEmail").value.trim(),
+          phone: document.getElementById("regPhone").value.trim(),
+          password: document.getElementById("regPassword").value,
+          payoutMethod: document.getElementById("regPayoutMethod").value,
+          bankName: document.getElementById("regBankName").value.trim(),
+          accountHolder: document.getElementById("regAccountName").value.trim(),
+          accountNumber: document.getElementById("regAccountNumber").value.trim()
+        };
+
+        try {
+          const res = await fetch(`${API_BASE}/api/merchants/register`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            msg.textContent = data.error || "Registration failed.";
+            return;
+          }
+          msg.className = "dp-m-msg is-ok";
+          msg.textContent = "Submitted! Pending Admin approval.";
+          registerForm.reset();
+        } catch (_) {
+          msg.textContent = "Network error.";
+        }
+      });
+
+      loginForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById("loginError");
+        errEl.textContent = "";
+        try {
+          const res = await fetch(`${API_BASE}/api/auth/merchant/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: document.getElementById("loginEmail").value.trim(),
+              password: document.getElementById("loginPassword").value
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            errEl.textContent = data.error || "Invalid credentials.";
+            return;
+          }
+          if (data.merchant && data.merchant.status !== "approved") {
+            errEl.textContent = "Pending Admin approval.";
+            return;
+          }
+          localStorage.setItem(TOKEN_KEY, data.token || "");
+          localStorage.setItem(USER_KEY, JSON.stringify(data.merchant || {}));
+          showDashboard(data.merchant);
+          toast("Signed in");
+        } catch (_) {
+          errEl.textContent = "Network error.";
+        }
+      });
+
+      logoutBtn.addEventListener("click", () => {
+        clearSession();
+        toast("Signed out");
+      });
+
+      // Multi-photo preview (up to 6)
+      const fileInput = document.getElementById("prodImageFile");
+      const galleryEl = document.getElementById("prodGalleryPreview");
+      const clearImgBtn = document.getElementById("clearProdImagesBtn");
+      fileInput.addEventListener("change", () => {
+        const files = Array.from(fileInput.files || []).slice(0, 6);
+        if (!files.length) return;
+        const imgs = [];
+        let done = 0;
+        files.forEach((f) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            imgs.push(String(reader.result || ""));
+            done++;
+            if (done === files.length) {
+              document.getElementById("prodImageData").value = imgs[0] || "";
+              document.getElementById("prodImagesData").value = JSON.stringify(imgs);
+              galleryEl.innerHTML = imgs.map((u) => `<img src="${escapeHtml(u)}" alt="Preview" />`).join("");
+              clearImgBtn.classList.remove("is-hidden");
+            }
           };
+          reader.readAsDataURL(f);
+        });
+      });
 
-          try {
-            const res = await fetch("/api/merchants/register", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload)
-            });
-            const data = await res.json();
-            if (!res.ok) {
-              registerMessage.textContent = data.error || "Registration failed.";
-              return;
-            }
-            registerMessage.style.color = "#0f766e";
-            registerMessage.textContent =
-              "Account & payout details submitted! Status: Pending Admin Approval.";
-            registerForm.reset();
-          } catch (_) {
-            registerMessage.textContent = "Network error while registering.";
+      function resetProductForm() {
+        document.getElementById("productForm").reset();
+        document.getElementById("editProductId").value = "";
+        document.getElementById("prodImageData").value = "";
+        document.getElementById("prodImagesData").value = "";
+        galleryEl.innerHTML = "";
+        clearImgBtn.classList.add("is-hidden");
+        document.getElementById("formHeading").textContent = "Post Product";
+        document.getElementById("saveProductBtn").textContent = "Publish Product";
+        document.getElementById("cancelEditBtn").classList.add("is-hidden");
+      }
+
+      clearImgBtn.addEventListener("click", () => {
+        fileInput.value = "";
+        document.getElementById("prodImageData").value = "";
+        document.getElementById("prodImagesData").value = "";
+        galleryEl.innerHTML = "";
+        clearImgBtn.classList.add("is-hidden");
+      });
+
+      document.getElementById("cancelEditBtn").addEventListener("click", resetProductForm);
+
+      // Product post / edit
+      document.getElementById("productForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const editId = document.getElementById("editProductId").value.trim();
+        let images = [];
+        try {
+          images = JSON.parse(document.getElementById("prodImagesData").value || "[]");
+        } catch (_) {}
+        const mainImg = document.getElementById("prodImageData").value || images[0] || "";
+
+        const payload = {
+          name: document.getElementById("prodName").value.trim(),
+          price: Number(document.getElementById("prodPrice").value || 0),
+          category: document.getElementById("prodCategory").value,
+          brand: document.getElementById("prodBrand").value.trim(),
+          sizes: document.getElementById("prodSizes").value.split(",").map((s) => s.trim()).filter(Boolean),
+          colors: document.getElementById("prodColors").value.split(",").map((s) => s.trim()).filter(Boolean),
+          inStock: document.getElementById("prodStock").value === "true",
+          image: mainImg,
+          images
+        };
+
+        try {
+          const url = editId ? `/api/products/${encodeURIComponent(editId)}` : "/api/products";
+          const res = await apiFetch(url, {
+            method: editId ? "PUT" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) {
+            toast("Could not save product");
+            return;
           }
-        });
-      }
+          toast(editId ? "Product updated" : "Product published");
+          resetProductForm();
+          await loadMerchantData();
+          switchTab("productsTab");
+        } catch (_) {
+          toast("Network error");
+        }
+      });
 
-      if (loginForm) {
-        loginForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          loginError.textContent = "";
+      document.getElementById("merchantProductSearch").addEventListener("input", renderProducts);
+      document.getElementById("merchantOrderFilter").addEventListener("change", renderOrders);
 
-          const email = document.getElementById("loginEmail").value.trim();
-          const password = document.getElementById("loginPassword").value;
-
-          try {
-            const res = await fetch("/api/auth/merchant/login", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email, password })
-            });
-            const data = await res.json();
-            if (!res.ok) {
-              loginError.textContent = data.error || "Invalid credentials.";
-              return;
-            }
-            if (data.merchant && data.merchant.status !== "approved") {
-              loginError.textContent =
-                "Your account is pending Admin approval before accessing the dashboard.";
-              return;
-            }
-            localStorage.setItem(TOKEN_KEY, data.token || "");
-            localStorage.setItem(USER_KEY, JSON.stringify(data.merchant || {}));
-            showDashboard(data.merchant);
-          } catch (_) {
-            loginError.textContent = "Network error while signing in.";
+      // Payout / profile update
+      document.getElementById("payoutForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById("payoutStatusMsg");
+        msg.className = "dp-m-msg";
+        msg.textContent = "";
+        const payload = {
+          storeName: document.getElementById("profileStoreName").value.trim(),
+          email: document.getElementById("profileEmail").value.trim(),
+          phone: document.getElementById("profilePhone").value.trim(),
+          payoutMethod: document.getElementById("payMethod").value,
+          bankName: document.getElementById("payBankName").value.trim(),
+          accountHolder: document.getElementById("payAccountName").value.trim(),
+          accountNumber: document.getElementById("payAccountNumber").value.trim()
+        };
+        try {
+          const res = await apiFetch("/api/merchants/profile", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            msg.textContent = data.error || "Update failed.";
+            return;
           }
-        });
-      }
+          msg.className = "dp-m-msg is-ok";
+          msg.textContent = data.message || "Saved (pending admin approval for sensitive changes).";
+          toast("Payout updated");
+        } catch (_) {
+          msg.textContent = "Network error.";
+        }
+      });
 
-      if (logoutBtn) {
-        logoutBtn.addEventListener("click", () => {
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(USER_KEY);
-          if (dashboardSection) dashboardSection.classList.add("is-hidden");
-          if (loginSection) loginSection.classList.remove("is-hidden");
-          logoutBtn.classList.add("is-hidden");
-        });
-      }
+      // Password change
+      document.getElementById("changePasswordForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById("passwordChangeMsg");
+        msg.className = "dp-m-msg";
+        const currentPassword = document.getElementById("currentPasswordInput").value;
+        const newPassword = document.getElementById("newPasswordInput").value;
+        const confirmPassword = document.getElementById("confirmPasswordInput").value;
+
+        if (newPassword.length < 6) {
+          msg.textContent = "New password must be at least 6 characters.";
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          msg.textContent = "Passwords do not match.";
+          return;
+        }
+        try {
+          const res = await apiFetch("/api/auth/merchant/change-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ currentPassword, newPassword })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            msg.textContent = data.error || "Password update failed.";
+            return;
+          }
+          msg.className = "dp-m-msg is-ok";
+          msg.textContent = "Password updated.";
+          document.getElementById("changePasswordForm").reset();
+          toast("Password updated");
+        } catch (_) {
+          msg.textContent = "Network error.";
+        }
+      });
 
       const savedUser = localStorage.getItem(USER_KEY);
-      const savedToken = localStorage.getItem(TOKEN_KEY);
+      const savedToken = getToken();
       if (savedUser && savedToken) {
         try {
           const parsed = JSON.parse(savedUser);
-          if (parsed && parsed.status === "approved") {
-            showDashboard(parsed);
-          }
+          if (parsed && parsed.status === "approved") showDashboard(parsed);
         } catch (_) {}
       }
     })();
