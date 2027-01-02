@@ -442,6 +442,53 @@
     }
 
     .dp-m-toast.is-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .dp-lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(2, 6, 23, 0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 12px;
+    }
+
+    .dp-lightbox img {
+      max-width: 96vw;
+      max-height: 80vh;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      border-radius: 12px;
+      background: #0f172a;
+    }
+
+    .dp-lightbox-bar {
+      width: 100%;
+      max-width: 680px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      color: #fff;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .dp-lightbox-close {
+      border: 0;
+      border-radius: 999px;
+      padding: 8px 16px;
+      background: #fff;
+      color: #0f172a;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .dp-zoomable { cursor: zoom-in; }
     .is-hidden { display: none !important; }
   </style>
 </head>
@@ -599,6 +646,7 @@
             <div id="prodGalleryPreview" class="dp-m-gallery"></div>
             <button type="button" id="clearProdImagesBtn" class="dp-m-btn-sub is-hidden">Clear Photos</button>
           </div>
+          <span id="productFormMsg" class="dp-m-msg"></span>
           <button type="submit" id="saveProductBtn" class="dp-m-btn">Publish Product</button>
           <button type="button" id="cancelEditBtn" class="dp-m-btn-sub is-hidden">Cancel Edit</button>
         </form>
@@ -706,6 +754,14 @@
 
   <div id="dpToast" class="dp-m-toast" role="status" aria-live="polite"></div>
 
+  <div id="dpPhotoLightbox" class="dp-lightbox is-hidden" role="dialog" aria-modal="true" aria-label="Full photo preview">
+    <div class="dp-lightbox-bar">
+      <span id="dpLightboxCaption">Photo</span>
+      <button type="button" id="dpLightboxCloseBtn" class="dp-lightbox-close">Close</button>
+    </div>
+    <img id="dpLightboxImg" src="" alt="Full product photo" />
+  </div>
+
   <script src="../js/data.js"></script>
   <script src="../js/merchant-rules.js"></script>
   <script src="../js/api-auth.js"></script>
@@ -737,6 +793,11 @@
       const payoutSubPanel = document.getElementById("payoutSubPanel");
       const securitySubPanel = document.getElementById("securitySubPanel");
 
+      const lightboxEl = document.getElementById("dpPhotoLightbox");
+      const lightboxImg = document.getElementById("dpLightboxImg");
+      const lightboxCaption = document.getElementById("dpLightboxCaption");
+      const lightboxCloseBtn = document.getElementById("dpLightboxCloseBtn");
+
       let merchantProducts = [];
       let merchantOrders = [];
       let currentTab = "postTab";
@@ -745,7 +806,7 @@
         toastEl.textContent = msg;
         toastEl.classList.add("is-show");
         clearTimeout(toast._t);
-        toast._t = setTimeout(() => toastEl.classList.remove("is-show"), 2200);
+        toast._t = setTimeout(() => toastEl.classList.remove("is-show"), 2400);
       }
 
       function escapeHtml(str) {
@@ -808,6 +869,37 @@
         }
         return res;
       }
+
+      function openPhotoLightbox(src, caption) {
+        if (!src || !lightboxEl || !lightboxImg) return;
+        lightboxImg.src = src;
+        lightboxImg.alt = caption || "Full photo";
+        if (lightboxCaption) lightboxCaption.textContent = caption || "Photo";
+        lightboxEl.classList.remove("is-hidden");
+      }
+
+      function closePhotoLightbox() {
+        if (!lightboxEl) return;
+        lightboxEl.classList.add("is-hidden");
+        if (lightboxImg) lightboxImg.src = "";
+      }
+
+      lightboxCloseBtn?.addEventListener("click", closePhotoLightbox);
+      lightboxEl?.addEventListener("click", (e) => {
+        if (e.target === lightboxEl) closePhotoLightbox();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && lightboxEl && !lightboxEl.classList.contains("is-hidden")) {
+          closePhotoLightbox();
+        }
+      });
+      document.addEventListener("click", (e) => {
+        const img = e.target.closest("img[data-zoom-src]");
+        if (!img) return;
+        const src = img.getAttribute("data-zoom-src");
+        if (!src) return;
+        openPhotoLightbox(src, img.getAttribute("data-zoom-caption") || img.alt || "Photo");
+      });
 
       function bindToggle(btnId, inputId) {
         const btn = document.getElementById(btnId);
@@ -910,6 +1002,7 @@
       const fileInput = document.getElementById("prodImageFile");
       const galleryEl = document.getElementById("prodGalleryPreview");
       const clearImgBtn = document.getElementById("clearProdImagesBtn");
+      const productFormMsg = document.getElementById("productFormMsg");
 
       function findProductForOrderItem(o, it) {
         const pid = it.productId || it.product_id || o.productId || o.product_id;
@@ -943,14 +1036,15 @@
         body.innerHTML = list.map((p) => {
           const imgs = parseList(p.images);
           const thumb = p.image || imgs[0] || "";
+          const name = p.name || p.title || "Product";
           const sizes = parseList(p.sizes).join(", ");
           const colors = parseList(p.colors).join(", ");
           const stockOk = p.inStock !== false && p.in_stock !== false;
           return `
             <article class="dp-prod-tile">
-              <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name || p.title || "")}" />
+              <img class="dp-zoomable" src="${escapeHtml(thumb)}" data-zoom-src="${escapeHtml(thumb)}" data-zoom-caption="${escapeHtml(name)}" alt="${escapeHtml(name)}" />
               <div class="dp-prod-body">
-                <div style="font-weight:800; font-size:0.9rem;">${escapeHtml(p.name || p.title || "Product")}</div>
+                <div style="font-weight:800; font-size:0.9rem;">${escapeHtml(name)}</div>
                 <div style="font-size:0.84rem; color:var(--dp-primary-dark); font-weight:800;">ETB ${Number(p.price || 0).toLocaleString()}</div>
                 <div style="font-size:0.75rem; color:var(--dp-muted);">${stockOk ? "In Stock" : "Out"} • ${escapeHtml(sizes || "—")}</div>
                 ${colors ? `<div style="font-size:0.74rem; color:var(--dp-muted);">${escapeHtml(colors)}</div>` : ""}
@@ -977,9 +1071,10 @@
             document.getElementById("prodStock").value = (p.inStock !== false && p.in_stock !== false) ? "true" : "false";
             const imgs = parseList(p.images);
             const main = p.image || imgs[0] || "";
+            const allImgs = imgs.length ? imgs : (main ? [main] : []);
             document.getElementById("prodImageData").value = main;
-            document.getElementById("prodImagesData").value = JSON.stringify(imgs.length ? imgs : (main ? [main] : []));
-            galleryEl.innerHTML = (imgs.length ? imgs : (main ? [main] : [])).map((u) => `<img src="${escapeHtml(u)}" alt="" />`).join("");
+            document.getElementById("prodImagesData").value = JSON.stringify(allImgs);
+            galleryEl.innerHTML = allImgs.map((u) => `<img class="dp-zoomable" src="${escapeHtml(u)}" data-zoom-src="${escapeHtml(u)}" data-zoom-caption="${escapeHtml(p.name || "Product")}" alt="" />`).join("");
             if (galleryEl.innerHTML) clearImgBtn.classList.remove("is-hidden");
             document.getElementById("formHeading").textContent = "Edit Product";
             document.getElementById("saveProductBtn").textContent = "Save Changes";
@@ -992,7 +1087,10 @@
           btn.addEventListener("click", async () => {
             const id = btn.getAttribute("data-del-id");
             try {
-              const res = await apiFetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+              let res = await apiFetch(`/api/merchant/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+              if (res.status === 404) {
+                res = await apiFetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+              }
               if (!res.ok) return toast("Could not delete");
               merchantProducts = merchantProducts.filter((x) => String(x.id) !== String(id));
               renderProducts();
@@ -1051,7 +1149,9 @@
 
             return `
               <div class="dp-order-head">
-                ${thumb ? `<img class="dp-order-thumb" src="${escapeHtml(thumb)}" alt="${escapeHtml(name)}" />` : `<div class="dp-order-thumb"></div>`}
+                ${thumb
+                  ? `<img class="dp-order-thumb dp-zoomable" src="${escapeHtml(thumb)}" data-zoom-src="${escapeHtml(thumb)}" data-zoom-caption="${escapeHtml(`${name} • #${orderId}`)}" alt="${escapeHtml(name)}" />`
+                  : `<div class="dp-order-thumb"></div>`}
                 <div style="flex:1; min-width:0;">
                   <div style="font-weight:800; font-size:0.92rem;">${escapeHtml(name)}</div>
                   <div class="dp-order-meta-grid">
@@ -1095,11 +1195,18 @@
             const orderId = sel.getAttribute("data-order-status");
             const nextStatus = sel.value;
             try {
-              const res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
+              let res = await apiFetch(`/api/merchant/orders/${encodeURIComponent(orderId)}/status`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ status: nextStatus })
               });
+              if (res.status === 404) {
+                res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ status: nextStatus })
+                });
+              }
               if (!res.ok) return toast("Status update failed");
               const target = merchantOrders.find((x) => String(x.id || x.orderId) === String(orderId));
               if (target) target.status = nextStatus;
@@ -1236,7 +1343,7 @@
             if (done === files.length) {
               document.getElementById("prodImageData").value = imgs[0] || "";
               document.getElementById("prodImagesData").value = JSON.stringify(imgs);
-              galleryEl.innerHTML = imgs.map((u) => `<img src="${escapeHtml(u)}" alt="Preview" />`).join("");
+              galleryEl.innerHTML = imgs.map((u) => `<img class="dp-zoomable" src="${escapeHtml(u)}" data-zoom-src="${escapeHtml(u)}" data-zoom-caption="Preview" alt="Preview" />`).join("");
               clearImgBtn.classList.remove("is-hidden");
             }
           };
@@ -1251,6 +1358,10 @@
         document.getElementById("prodImagesData").value = "";
         galleryEl.innerHTML = "";
         clearImgBtn.classList.add("is-hidden");
+        if (productFormMsg) {
+          productFormMsg.textContent = "";
+          productFormMsg.className = "dp-m-msg";
+        }
         document.getElementById("formHeading").textContent = "Post Product";
         document.getElementById("saveProductBtn").textContent = "Publish Product";
         document.getElementById("cancelEditBtn").classList.add("is-hidden");
@@ -1268,6 +1379,10 @@
 
       document.getElementById("productForm").addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (productFormMsg) {
+          productFormMsg.className = "dp-m-msg";
+          productFormMsg.textContent = "";
+        }
         const editId = document.getElementById("editProductId").value.trim();
         let images = [];
         try {
@@ -1286,18 +1401,26 @@
           images
         };
         try {
-          const url = editId ? `/api/products/${encodeURIComponent(editId)}` : "/api/products";
+          const url = editId
+            ? `/api/merchant/products/${encodeURIComponent(editId)}`
+            : "/api/merchant/products";
           const res = await apiFetch(url, {
             method: editId ? "PUT" : "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
           });
-          if (!res.ok) return toast("Could not save product");
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const errText = data.error || data.message || `Could not save product (${res.status})`;
+            if (productFormMsg) productFormMsg.textContent = errText;
+            return toast(errText);
+          }
           toast(editId ? "Product updated" : "Product published");
           resetProductForm();
           await loadMerchantData();
           switchTab("productsTab");
         } catch (_) {
+          if (productFormMsg) productFormMsg.textContent = "Network error.";
           toast("Network error");
         }
       });
