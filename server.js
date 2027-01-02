@@ -1267,7 +1267,78 @@ app.get("/api/orders/:orderId", async (req, res, next) => {
     next(err);
   }
 });
+app.patch("/api/merchant/orders/:orderId/status", requireRole("merchant"), async (req, res, next) => {
+  try {
+    const orderId = String(req.params.orderId || "").trim();
+    const nextStatus = String((req.body && req.body.status) || "").trim().toLowerCase();
 
+    const allowedStatuses = new Set([
+      "pending",
+      "confirmed",
+      "preparing",
+      "picked_up",
+      "on_the_way",
+      "delivered",
+      "cancelled"
+    ]);
+
+    if (!isValidOrderId(orderId)) {
+      return res.status(400).json({ ok: false, error: "Invalid orderId format" });
+    }
+    if (!allowedStatuses.has(nextStatus)) {
+      return res.status(400).json({ ok: false, error: "Invalid order status" });
+    }
+
+    const row = await stmtOrderByIdLower.get(orderId);
+    if (!row) {
+      return res.status(404).json({ ok: false, error: "Order not found" });
+    }
+
+    const currentOrder = await hydrateOrder(row);
+    const merchantId = String(req.authSubjectId || "");
+    const myProducts = await stmtProductsByMerchant.all(merchantId);
+    const myProductIds = new Set(myProducts.map((p) => String(p.id)));
+
+    const ownsOrder =
+      (currentOrder.merchantId && String(currentOrder.merchantId) === merchantId) ||
+      (currentOrder.productId && myProductIds.has(String(currentOrder.productId)));
+
+    if (!ownsOrder) {
+      return res.status(403).json({ ok: false, error: "Forbidden" });
+    }
+
+    const now = new Date().toISOString();
+    let rawObj = {};
+    try {
+      rawObj = row.raw_json ? JSON.parse(row.raw_json) : {};
+    } catch (_) {
+      rawObj = {};
+    }
+    rawObj.status = nextStatus;
+    rawObj.updatedAt = now;
+
+    await stmtUpdateOrder.run({
+      id: row.id,
+      status: nextStatus,
+      delivery_status: currentOrder.deliveryStatus || row.delivery_status || "",
+      merchant_handover_confirmed: row.merchant_handover_confirmed ?? 0,
+      merchant_handover_at: row.merchant_handover_at || null,
+      delivery_note: currentOrder.deliveryNote || row.delivery_note || "",
+      proof_image: currentOrder.proofImage || row.proof_image || null,
+      dispute_fault: currentOrder.disputeFault || row.dispute_fault || null,
+      dispute_resolution: currentOrder.disputeResolution || row.dispute_resolution || null,
+      raw_json: JSON.stringify(rawObj),
+      updated_at: now
+    });
+
+    const updatedRow = await stmtOrderByIdLower.get(orderId);
+    const updatedOrder = await hydrateOrder(updatedRow || row);
+
+    res.json({ ok: true, id: row.id, status: nextStatus, order: updatedOrder });
+  } catch (err) {
+    next(err);
+  }
+});
 async function createOrderTx(body, idemKey) {
   return runInTransaction(async ({ prepare: txPrepare }) => {
     const rawId = getOrderId(body) || `DP-${crypto.randomInt(1000, 9999)}`;
